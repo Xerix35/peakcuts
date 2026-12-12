@@ -1449,7 +1449,7 @@ def cut_worker(job, scan_id, clips, settings):
 # --------------------------------------------------------------------------
 CAM_FRAMES = 5
 CAM_SPACING = 0.8           # seconds between analysed frames
-DETECT_VERSION = 2          # bump when detection changes: older stored detections / presets get re-detected
+DETECT_VERSION = 3          # bump when detection changes: older stored detections / presets get re-detected
 ANALYSIS_WIDTH = 960        # frames are analysed at this width (results are normalised anyway)
 FACE_CASCADE_NAME = "haarcascade_frontalface_default.xml"
 OPENCV_HINT = ("Run setup.bat again (it installs opencv-python-headless + numpy), or: "
@@ -1522,18 +1522,56 @@ def gameplay_crop(W, H, split, cam=None):
     return {"x": round(x, 4), "y": round((1 - h) / 2, 4), "w": round(w, 4), "h": round(h, 4)}
 
 
-def detect_streamer_face(grays):
-    """Step 1 - anchor. Faces must be big enough and stay in the same place across frames
-    (filters small / moving faces inside gameplay)."""
-    casc = face_cascade()
+EXTRA_CASCADES = ("haarcascade_frontalface_alt2.xml", "haarcascade_profileface.xml")
+_EXTRA_CASCADES = None
+
+
+def extra_cascades():
+    """frontalface_alt2 + profileface (shipped with opencv-python) - they find tilted / laughing faces
+    the default model misses. Missing files are simply skipped."""
+    global _EXTRA_CASCADES
+    if _EXTRA_CASCADES is None:
+        _EXTRA_CASCADES = []
+        base = Path(find_face_cascade()).parent
+        for n in EXTRA_CASCADES:
+            for p in (base / n, BASE_DIR / n):
+                if p.is_file():
+                    c = cv2.CascadeClassifier(str(p))
+                    if not c.empty():
+                        _EXTRA_CASCADES.append(("profile" if "profile" in n else "alt2", c))
+                        break
+    return _EXTRA_CASCADES
+
+
+def _longest_run(v):
+    """Length of the longest run of True in a 1-D bool array."""
+    v = np.asarray(v, dtype=np.int8)
+    if not v.any():
+        return 0
+    d = np.diff(np.concatenate(([0], v, [0])))
+    starts, ends = np.where(d == 1)[0], np.where(d == -1)[0]
+    return int((ends - starts).max())
+
+
+def detect_streamer_face(grays, colors=None):
+    """Step 1 - anchor. Three face models (frontal, frontal-alt2, profile both ways) vote. The streamer's face:
+    stays in place across frames, contains skin, and is ALIVE (changes between frames: talking, laughing).
+    HUD portraits are frozen, gameplay 'faces' jump around or have no skin."""
     H, W = grays[0].shape
     lo, hi = max(24, int(0.045 * H)), int(0.55 * H)
+    detectors = [("default", face_cascade())] + extra_cascades()
     dets = []
     for i, g in enumerate(grays):
-        faces = casc.detectMultiScale(cv2.equalizeHist(g), scaleFactor=1.08, minNeighbors=5,
-                                      minSize=(lo, lo), maxSize=(hi, hi))
-        for (x, y, w, h) in faces:
-            dets.append((i, float(x), float(y), float(w), float(h)))
+        eq = cv2.equalizeHist(g)
+        for name, casc in detectors:
+            mn = 5 if name == "default" else 4
+            for flip in ((False, True) if name == "profile" else (False,)):
+                img = cv2.flip(eq, 1) if flip else eq
+                faces = casc.detectMultiScale(img, scaleFactor=1.08, minNeighbors=mn, minSize=(lo, lo), maxSize=(hi, hi))
+                for (x, y, w, h) in faces:
+                    if flip:
+                        x = W - x - w
+                    dets.append((i, float(x), float(y), float(w), float(h), name))
     clusters = []
     for d in dets:
         cx, cy = d[1] + d[3] / 2, d[2] + d[4] / 2
@@ -1548,17 +1586,32 @@ def detect_streamer_face(grays):
             clusters.append({"cx": cx, "cy": cy, "w": d[3], "items": [d]})
     if not clusters:
         return None, 0
+    stack = np.stack(grays).astype(np.float32)
+    skin = None
+    if colors:
+        skin = [cv2.inRange(cv2.cvtColor(c, cv2.COLOR_BGR2YCrCb), (0, 135, 85), (255, 180, 135)) > 0 for c in colors]
     for cl in clusters:
+        frontal = [d for d in cl["items"] if d[5] != "profile"] or cl["items"]
+        cl["box"] = tuple(float(v) for v in np.median(np.array([d[1:5] for d in frontal]), axis=0))
         cl["frames"] = len({d[0] for d in cl["items"]})
-        cl["size"] = float(np.median([d[3] for d in cl["items"]]))
-    need = min(3, len(grays))
-    good = [c for c in clusters if c["frames"] >= need] or [c for c in clusters if c["frames"] >= min(2, len(grays))]
+        cl["models"] = len({d[5] for d in cl["items"]})
+        x, y, w, h = (int(round(v)) for v in cl["box"])
+        x0, y0, x1, y1 = max(0, x + w // 5), max(0, y + h // 5), min(W, x + w - w // 5), min(H, y + h - h // 5)
+        core = stack[:, y0:y1, x0:x1]
+        cl["motion"] = float(core.std(axis=0).mean()) if core.size else 0.0
+        cl["skin"] = max((float(s[y0:y1, x0:x1].mean()) for s in skin), default=1.0) if (skin and core.size) else 1.0
+        cl["size"] = w
+    need = min(2, len(grays))
+    good = [c for c in clusters if c["frames"] >= need]
     if not good:                       # only faces that jump around between frames = gameplay, not the streamer
         return None, 0
-    best = max(good, key=lambda c: (c["frames"], c["size"]))
-    arr = np.array([d[1:] for d in best["items"]])
-    fx, fy, fw, fh = np.median(arr, axis=0)
-    return (float(fx), float(fy), float(fw), float(fh)), best["frames"]
+    any_live = any(c["motion"] >= 1.5 for c in good)
+    best = max(good, key=lambda c: (c["skin"] >= 0.2,                          # a face has skin
+                                    (c["motion"] >= 1.5) if any_live else True,  # and is alive
+                                    min(c["models"], 2), c["frames"], c["size"]))
+    if best["skin"] < 0.2 and any(c["skin"] >= 0.2 for c in clusters):
+        return None, 0
+    return best["box"], best["frames"]
 
 
 def edge_maps(grays):
@@ -1699,9 +1752,9 @@ def segment_person(colors, face, W, H):
             c, d = int(clamp(y0 - oy0, 0, m.shape[0])), int(clamp(y1 - oy0, 0, m.shape[0]))
             m[c:d, a:b] = v
         put(rx0, ry0, rx1, ry1, cv2.GC_PR_BGD)
-        put(fcx - 1.5 * fw, fy + 0.9 * fh, fcx + 1.5 * fw, fy + fh + 3.0 * fh, cv2.GC_PR_FGD)   # shoulders/chest
-        put(fx - 0.25 * fw, fy - 0.45 * fh, fx + 1.25 * fw, fy + fh, cv2.GC_PR_FGD)            # head + hair
-        put(fx + 0.2 * fw, fy + 0.2 * fh, fx + 0.8 * fw, fy + 0.85 * fh, cv2.GC_FGD)           # face core
+        put(fcx - 1.3 * fw, fy + 0.9 * fh, fcx + 1.3 * fw, fy + fh + 3.0 * fh, cv2.GC_PR_FGD)   # shoulders/chest
+        put(fx - 0.2 * fw, fy - 0.5 * fh, fx + 1.2 * fw, fy + fh, cv2.GC_PR_FGD)              # head + hair (maybe)
+        put(fx + 0.25 * fw, fy + 0.45 * fh, fx + 0.75 * fw, fy + 0.85 * fh, cv2.GC_FGD)        # mouth / chin
         put(fcx - 0.2 * fw, fy + fh, fcx + 0.2 * fw, fy + 1.45 * fh, cv2.GC_FGD)               # neck
         if not ((m == cv2.GC_BGD) | (m == cv2.GC_PR_BGD)).any():
             continue
@@ -1737,45 +1790,173 @@ def segment_person(colors, face, W, H):
         return None
     contours, _h = cv2.findContours(comp.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     contour = (max(contours, key=cv2.contourArea) + np.array([[ox0, oy0]])) if contours else None
-    return (ox0 + col_ok[0], oy0 + row_ok[0], ox0 + col_ok[-1] + 1, oy0 + row_ok[-1] + 1, contour)
+    return {"box": (ox0 + int(col_ok[0]), oy0 + int(row_ok[0]), ox0 + int(col_ok[-1]) + 1, oy0 + int(row_ok[-1]) + 1),
+            "contour": contour, "mask": comp, "off": (ox0, oy0)}
+
+
+def silhouette_cuts(seg, face):
+    """Which sides of the keyed silhouette are cut by a STRAIGHT line = the edge of the camera image
+    (e.g. the top of the head cut flat, a shoulder cut vertically). Those are exact camera borders."""
+    fx, fy, fw, fh = face
+    comp = seg["mask"]
+    ox, oy = seg["off"]
+    x0, y0, x1, y1 = seg["box"]
+    lx0, ly0, lx1, ly1 = x0 - ox, y0 - oy, x1 - ox, y1 - oy
+    band = 3
+    top = max(_longest_run(comp[r, lx0:lx1]) for r in range(ly0, min(ly1, ly0 + band)))
+    bot = max(_longest_run(comp[r, lx0:lx1]) for r in range(max(ly0, ly1 - band), ly1))
+    left = max(_longest_run(comp[ly0:ly1, c]) for c in range(lx0, min(lx1, lx0 + band)))
+    right = max(_longest_run(comp[ly0:ly1, c]) for c in range(max(lx0, lx1 - band), lx1))
+    return {"top": top >= 0.35 * fw, "bottom": bot >= 0.35 * fw, "left": left >= 0.35 * fh, "right": right >= 0.35 * fh}
+
+
+def _strip_jump(lab, r0, r1, a0, a1, b0, b1):
+    """Colour difference (Lab) between two vertical strips over rows r0..r1."""
+    H, W = lab.shape[:2]
+    r0, r1 = int(max(0, r0)), int(min(H, r1))
+    A = lab[r0:r1, int(max(0, a0)):int(min(W, a1))].reshape(-1, 3)
+    B = lab[r0:r1, int(max(0, b0)):int(min(W, b1))].reshape(-1, 3)
+    return float(np.linalg.norm(A.mean(0) - B.mean(0))) if len(A) and len(B) else 0.0
+
+
+def snap_camera_edges(colors, face, box, seg, W, H):
+    """Refine a green-screen cam box to the camera image's real borders: straight edges that cut the streamer
+    (top of the head cut flat, a shoulder cut vertically, the body cut horizontally). A cut has person on the
+    inside, no person/skin on the outside, and runs straight across the face / body."""
+    fx, fy, fw, fh = face
+    x0, y0, x1, y1 = box
+    mean = np.mean(np.stack([cv2.cvtColor(c, cv2.COLOR_BGR2GRAY) for c in colors]).astype(np.float32), axis=0)
+    gx = np.abs(cv2.Sobel(mean, cv2.CV_32F, 1, 0, ksize=3))
+    gy = np.abs(cv2.Sobel(mean, cv2.CV_32F, 0, 1, ksize=3))
+    eh = cv2.dilate(((gy > 28) & (gy > gx)).astype(np.uint8), np.ones((3, 1), np.uint8)) > 0
+    ev = cv2.dilate(((gx > 28) & (gx > gy)).astype(np.uint8), np.ones((1, 3), np.uint8)) > 0
+    mid = colors[len(colors) // 2]
+    skin = cv2.inRange(cv2.cvtColor(mid, cv2.COLOR_BGR2YCrCb), (0, 135, 85), (255, 180, 135)) > 0
+    lab = cv2.cvtColor(mid, cv2.COLOR_BGR2LAB).astype(np.float32)
+    fg = np.zeros((H, W), bool)
+    if seg is not None:
+        ox, oy = seg["off"]
+        m = seg["mask"]
+        fg[oy:oy + m.shape[0], ox:ox + m.shape[1]] = m
+    person = fg | skin
+
+    def frac(a, r0, r1, c0, c1):
+        r0, r1, c0, c1 = int(max(0, r0)), int(min(H, r1)), int(max(0, c0)), int(min(W, c1))
+        return float(a[r0:r1, c0:c1].mean()) if (r1 > r0 and c1 > c0) else 0.0
+
+    def jump(r0a, r1a, r0b, r1b, c0, c1):
+        A = lab[int(max(0, r0a)):int(max(0, r1a)), int(c0):int(c1)].reshape(-1, 3)
+        B = lab[int(min(H, r0b)):int(min(H, r1b)), int(c0):int(c1)].reshape(-1, 3)
+        return float(np.linalg.norm(A.mean(0) - B.mean(0))) if len(A) and len(B) else 0.0
+
+    snapped = []
+    k = max(3, int(0.15 * fh))
+    # TOP - a straight cut through the head (forehead / hair cut off by the camera image)
+    c0, c1 = int(fx + 0.1 * fw), int(fx + 0.9 * fw)
+    best = None
+    for r in range(int(max(y0, fy - 0.35 * fh, k + 1)), int(min(H - k - 2, fy + 0.5 * fh))):
+        cov = float(eh[r, c0:c1].mean())
+        if cov < 0.75:
+            continue
+        above, below = frac(skin, r - k, r - 1, c0, c1), frac(skin, r + 2, r + k, c0, c1)
+        j = jump(r - k, r - 1, r + 2, r + k, c0, c1)
+        if below >= 0.35 and above <= 0.15 and j >= 40 and (best is None or cov * j > best[0]):
+            best = (cov * j, r)
+    if best and best[1] > y0:
+        y0 = best[1]
+        snapped.append("top")
+    # SIDES - a straight vertical cut through the shoulder / arm (lower part of the body)
+    ra, rb = max(y0, fy + 1.2 * fh, y1 - 1.2 * fh), y1          # lower body, where shoulders meet the cam edge
+    if rb - ra >= 0.4 * fh:
+        kk = max(3, int(0.15 * fw))
+        for side in ("left", "right"):
+            edge = x0 if side == "left" else x1
+            lo_c, hi_c = (edge - 0.1 * fw, edge + 0.7 * fw) if side == "left" else (edge - 0.7 * fw, edge + 0.1 * fw)
+            lo_c, hi_c = int(max(kk + 1, lo_c)), int(min(W - kk - 2, hi_c))
+            if (side == "left" and x0 <= 0) or (side == "right" and x1 >= W):
+                continue                                  # already on the screen edge
+            cands = []
+            for c in range(lo_c, hi_c + 1):
+                cov = float(ev[int(ra):int(rb), c].mean())
+                if cov < 0.65:
+                    continue
+                if side == "right":
+                    inner = frac(fg, ra, rb, c - kk, c - 1)
+                    j = _strip_jump(lab, ra, rb, c - kk, c - 1, c + 2, c + kk)
+                else:
+                    inner = frac(fg, ra, rb, c + 2, c + kk)
+                    j = _strip_jump(lab, ra, rb, c + 2, c + kk, c - kk, c - 1)
+                if inner >= 0.5 and j >= 30:              # person inside, a clear colour change across the line
+                    cands.append((cov, c))
+            if cands:
+                top_cov = max(v for v, _c in cands)
+                close = [c for v, c in cands if v >= top_cov - 0.05]
+                c = max(close) if side == "right" else min(close)  # outermost of the strongest lines
+                if side == "right":
+                    x1 = c + 1
+                else:
+                    x0 = c
+                snapped.append(side)
+    # BOTTOM - body cut horizontally by the camera image (when it doesn't reach the screen bottom)
+    if y1 < H:
+        c0, c1 = int(max(x0, fx - 0.8 * fw)), int(min(x1, fx + 1.8 * fw))
+        best = None
+        for r in range(int(max(fy + 1.5 * fh, y1 - 0.6 * fh)), int(min(H - k - 2, y1 + 0.1 * fh))):
+            cov = float(eh[r, c0:c1].mean())
+            if cov < 0.7:
+                continue
+            inner = frac(fg, r - k, r - 1, c0, c1)
+            j = jump(r - k, r - 1, r + 2, r + k, c0, c1)
+            if inner >= 0.5 and j >= 30 and (best is None or cov > best[0]):
+                best = (cov, r)
+        if best:
+            y1 = best[1] + 1
+            snapped.append("bottom")
+    return (x0, y0, x1, y1), snapped
 
 
 def find_greenscreen_cam(colors, face, W, H, seg=None):
-    """Step 3 - no border: crop exactly the keyed webcam (the streamer's silhouette), never more gameplay
-    than the cam itself shows. Falls back to head-to-chest framing if segmentation fails."""
+    """Step 3 - no border: the webcam = the keyed streamer. Crop to the silhouette; sides where the silhouette
+    is cut by a straight line are the camera image's own edges and are used exactly (no padding, no headroom),
+    so only as much gameplay is included as the keyed cam itself shows."""
     fx, fy, fw, fh = face
     fcx = fx + fw / 2
     if seg is None:
         seg = segment_person(colors, face, W, H)
-    method = "framing"
+    method, cuts = "framing", {}
     if seg is not None:
-        sx0, sy0, sx1, sy1, _ct = seg
-        if (sx1 - sx0) >= 1.2 * fw and (sy1 - sy0) >= 1.5 * fh and sx0 <= fx + fw and sx1 >= fx:
+        sx0, sy0, sx1, sy1 = seg["box"]
+        if (sx1 - sx0) >= 1.2 * fw and (sy1 - sy0) >= 1.2 * fh and sx0 <= fx + fw and sx1 >= fx:
             method = "silhouette"
     if method == "silhouette":
-        x0, x1 = sx0 - 0.08 * fw, sx1 + 0.08 * fw                 # hair-thin margin on the sides
-        y0, y1 = sy0 - 0.12 * fh, sy1 + 0.05 * fh                  # a little headroom
-        if x1 - x0 < 2.4 * fw:                                     # at least shoulder width
-            x0, x1 = min(x0, fcx - 1.2 * fw), max(x1, fcx + 1.2 * fw)
-        y0 = min(y0, fy - 0.25 * fh)
-        y1 = max(y1, fy + fh + 1.0 * fh)                           # at least down to the shoulders
-        if H - y1 < 0.3 * fh:                                      # body runs into the bottom of the screen
-            y1 = H
-        if x0 < 0.3 * fw:
+        cuts = silhouette_cuts(seg, face)
+        x0 = sx0 - (0 if cuts["left"] else 0.06 * fw)
+        x1 = sx1 + (0 if cuts["right"] else 0.06 * fw)
+        y0 = sy0 - (0 if cuts["top"] else 0.08 * fh)       # small hair margin only for a round (uncut) head top
+        y1 = sy1 + (0 if cuts["bottom"] else 0.05 * fh)
+        if x0 < 0.12 * fw:                                  # touching the screen edges -> the camera does too
             x0 = 0
-        if W - x1 < 0.3 * fw:
+        if W - x1 < 0.12 * fw:
             x1 = W
-        if x1 - x0 > 6.5 * fw:                                     # runaway segmentation: cap around the face
+        if y0 < 0.12 * fh:
+            y0 = 0
+        if H - y1 < 0.12 * fh:
+            y1 = H
+        if x1 - x0 > 6.5 * fw:                              # runaway segmentation: cap around the face
             x0, x1 = max(x0, fcx - 3.25 * fw), min(x1, fcx + 3.25 * fw)
         if y1 - y0 > 8.0 * fh:
             y1 = y0 + 8.0 * fh
+        (x0, y0, x1, y1), snapped = snap_camera_edges(colors, face, (x0, y0, x1, y1), seg, W, H)
+        cuts["snapped"] = snapped
     else:
         x0, x1 = fcx - 2.0 * fw, fcx + 2.0 * fw
         y0, y1 = fy - 0.6 * fh, fy + fh + 2.4 * fh
     # clip to the frame - never slide the box (sliding drags gameplay into the cam zone)
     x0, x1 = clamp(x0, 0, W), clamp(x1, 0, W)
     y0, y1 = clamp(y0, 0, H), clamp(y1, 0, H)
-    return (x0, y0, x1, y1), {"method": method, "width_x_face": round((x1 - x0) / fw, 2)}
+    return (x0, y0, x1, y1), {"method": method, "straight_cuts": [k for k, v in cuts.items() if v is True],
+                              "snapped_to_camera_edges": cuts.get("snapped", []),
+                              "width_x_face": round(float((x1 - x0) / fw), 2)}
 
 
 def recommended_split(cam_w_px, cam_h_px):
@@ -1824,7 +2005,7 @@ def analyze_cam_frames(frames_bgr, split=None):
         colors.append(f)
         grays.append(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY))
     H, W = grays[0].shape
-    face, face_frames = detect_streamer_face(grays)
+    face, face_frames = detect_streamer_face(grays, colors)
     if face is None:
         raise UserError("No streamer face was found in the sampled frames, so the webcam couldn't be located.",
                         "no_face",
@@ -1840,7 +2021,7 @@ def analyze_cam_frames(frames_bgr, split=None):
                 "sides": dict(zip(("left", "right", "top", "bottom"), boxed["kinds"]))}
     else:
         seg = segment_person(colors, face, W, H)
-        contour = seg[4] if seg else None
+        contour = seg["contour"] if seg else None
         cam_px, info = find_greenscreen_cam(colors, face, W, H, seg)
         mode = "greenscreen_cam"
     x0, y0, x1, y1 = cam_px

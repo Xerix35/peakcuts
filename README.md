@@ -79,7 +79,8 @@ is opened as `http://localhost:5000` (what run.bat does). Sub-only VODs may refu
    their body there, so it is rejected. It snaps to the **outer edges of the whole webcam box**.
 3. **Green-screen cam.** With no border, it cuts the streamer out of the gameplay with OpenCV GrabCut (hair,
    headphones, shoulders, body) in 3 frames and crops to that silhouette. Only as much gameplay is included as the
-   keyed cam itself shows. If the body runs into the bottom of the screen, the crop goes to the bottom. The box is
+   keyed cam itself shows. Where the streamer is cut by a straight line (top of the head cut flat, a shoulder
+   cut vertically), that line is the camera image's edge and the crop snaps exactly to it. If the body runs into the bottom of the screen, the crop goes to the bottom. The box is
    never slid into gameplay.
 
 The **TOP ZONE height (split) is set from the cam's shape**, so the whole cam fits at full width. **Fit whole cam**
