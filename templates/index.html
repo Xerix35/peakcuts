@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PeakCuts Clip Hunter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: { extend: {
+    colors: { obsidian: '#0B0E14', surface: '#131822', edge: '#1F2937', violet2: '#8B5CF6', emerald2: '#10B981' },
+    fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'], mono: ['JetBrains Mono', 'ui-monospace', 'monospace'] }
+  } }
+}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<style>
+  html, body { background: #0B0E14; }
+  body { font-family: 'Inter', system-ui, sans-serif; color: #E5E7EB; }
+  input[type=range] { accent-color: #8B5CF6; width: 100%; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #1F2937; border-radius: 8px; }
+  .field { background: #0B0E14; border: 1px solid #1F2937; border-radius: 10px; padding: 8px 12px; width: 100%; outline: none; font-size: 14px; }
+  .field:focus { border-color: #8B5CF6; box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; font-weight: 600; font-size: 13px; padding: 8px 14px; transition: .15s; white-space: nowrap; }
+  .btn-primary { background: linear-gradient(135deg, #8B5CF6, #6D28D9); color: #fff; box-shadow: 0 6px 24px -8px rgba(139,92,246,.7); }
+  .btn-primary:hover { filter: brightness(1.12); }
+  .btn-ghost { background: #131822; border: 1px solid #1F2937; color: #CBD5E1; }
+  .btn-ghost:hover { border-color: #8B5CF6; color: #fff; }
+  .btn-green { background: linear-gradient(135deg, #10B981, #059669); color: #04130d; }
+  .btn-green:hover { filter: brightness(1.1); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+  .card { background: #131822; border: 1px solid #1F2937; border-radius: 16px; }
+  .seg button { padding: 6px 12px; font-size: 12px; font-weight: 600; color: #94A3B8; border-radius: 8px; }
+  .seg button.on { background: #8B5CF6; color: #fff; }
+  .chip { font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid #1F2937; color: #CBD5E1; background: #0B0E14; }
+  .chip:hover, .chip.on { border-color: #8B5CF6; color: #fff; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid #1F2937; background: #131822; cursor: pointer; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748B; }
+  .pill.ok .dot { background: #10B981; box-shadow: 0 0 8px #10B981; }
+  .pill.bad .dot { background: #EF4444; box-shadow: 0 0 8px #EF4444; }
+  .glow-green { color: #34D399; background: rgba(16,185,129,.12); border: 1px solid rgba(16,185,129,.45); box-shadow: 0 0 18px -4px rgba(16,185,129,.6); }
+  .glow-amber { color: #FBBF24; background: rgba(245,158,11,.12); border: 1px solid rgba(245,158,11,.45); box-shadow: 0 0 18px -4px rgba(245,158,11,.5); }
+  .glow-violet { color: #C4B5FD; background: rgba(139,92,246,.12); border: 1px solid rgba(139,92,246,.4); }
+  .stripes { background-image: linear-gradient(45deg, rgba(255,255,255,.18) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.18) 50%, rgba(255,255,255,.18) 75%, transparent 75%); background-size: 28px 28px; animation: move 1s linear infinite; }
+  @keyframes move { from { background-position: 0 0; } to { background-position: 28px 0; } }
+  .flash { animation: flash 1.8s ease-out; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 3px #8B5CF6, 0 0 40px 4px rgba(139,92,246,.6); } 100% { box-shadow: 0 0 0 0 transparent; } }
+  .nudge { font-family: 'JetBrains Mono', monospace; font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #0B0E14; border: 1px solid #1F2937; color: #CBD5E1; }
+  .nudge:hover { border-color: #8B5CF6; color: #fff; }
+  details > summary { cursor: pointer; list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  .log { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<!-- ===== HEADER ===== -->
+<header class="sticky top-0 z-40 border-b border-edge bg-obsidian/85 backdrop-blur">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl flex items-center justify-center" style="background:linear-gradient(135deg,#8B5CF6,#10B981)"><i data-lucide="scissors" class="w-5 h-5 text-white"></i></div>
+      <div class="font-extrabold text-lg tracking-tight">PeakCuts <span class="text-violet2">Clip Hunter</span></div>
+      <span class="text-[10px] font-bold tracking-widest px-2 py-1 rounded-md glow-green">LOCAL • UNLIMITED</span>
+    </div>
+    <div class="flex-1"></div>
+    <div class="flex flex-wrap items-center gap-2">
+      <span id="pill-ffmpeg" class="pill"><span class="dot"></span>FFmpeg: <b>…</b></span>
+      <span id="pill-ytdlp" class="pill"><span class="dot"></span>yt-dlp: <b>…</b></span>
+      <span id="pill-twitch" class="pill"><span class="dot"></span>TwitchDownloaderCLI: <b>…</b></span>
+      <span id="pill-opencv" class="pill"><span class="dot"></span>Cam Detect: <b>…</b></span>
+      <button id="btnOpenExports" class="btn btn-ghost"><i data-lucide="folder-open" class="w-4 h-4"></i>Open Exports Folder</button>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+<!-- ===== HERO ===== -->
+<section class="card p-5 md:p-6" style="background:radial-gradient(1200px 300px at 10% -20%,rgba(139,92,246,.13),transparent),#131822">
+  <h1 class="text-2xl md:text-3xl font-extrabold tracking-tight">Find the peaks. <span class="text-emerald2">Cut the clips.</span></h1>
+  <p class="text-slate-400 text-sm mt-1">Paste a Twitch VOD or YouTube link. Chat spikes / "Most Replayed" peaks are ranked, and only the seconds you need are downloaded.</p>
+
+  <div class="mt-4 flex flex-col md:flex-row gap-3">
+    <div class="relative flex-1">
+      <i data-lucide="link" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"></i>
+      <input id="urlInput" class="field !py-3 !pl-9 !pr-24 !text-base" placeholder="https://www.twitch.tv/videos/…  or  https://youtu.be/…" autocomplete="off" spellcheck="false">
+      <button id="btnPaste" class="btn btn-ghost absolute right-1.5 top-1/2 -translate-y-1/2 !py-1.5"><i data-lucide="clipboard-paste" class="w-4 h-4"></i>Paste</button>
+    </div>
+    <button id="btnScan" class="btn btn-primary !text-base !px-6 !py-3"><i data-lucide="radar" class="w-5 h-5"></i>Scan Stream</button>
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+    <span class="flex items-center gap-1.5 text-slate-400"><i data-lucide="history" class="w-4 h-4"></i>Saved scans</span>
+    <select id="savedScans" class="field !w-auto !py-1.5 min-w-[280px] max-w-full"><option value="">No saved scans yet</option></select>
+    <button id="btnLoadSaved" type="button" class="btn btn-ghost !py-1.5" disabled><i data-lucide="folder-down" class="w-4 h-4"></i>Load Saved Scan</button>
+  </div>
+
+  <div class="mt-6 grid lg:grid-cols-2 gap-6">
+    <!-- quick controls -->
+    <div class="space-y-4">
+      <div class="text-xs font-bold tracking-widest text-slate-500">DETECTION &amp; PADDING</div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div>
+          <label class="flex justify-between text-sm"><span>Pre-Peak Buffer</span><b id="preVal" class="text-violet2 font-mono">12s</b></label>
+          <input id="preSlider" type="range" min="5" max="30" value="12">
+        </div>
+        <div>
+          <label class="flex justify-between text-sm"><span>Post-Peak Buffer</span><b id="postVal" class="text-violet2 font-mono">15s</b></label>
+          <input id="postSlider" type="range" min="5" max="45" value="15">
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-[140px_1fr] gap-4">
+        <div>
+          <label class="text-sm">Max Clips to Find</label>
+          <select id="maxClips" class="field mt-1"><option>10</option><option selected>15</option><option>25</option></select>
+        </div>
+        <div>
+          <label class="text-sm">Custom Hype Keywords <span class="text-slate-500">(added to the built-in list)</span></label>
+          <input id="keywords" class="field mt-1" value="W, LUL, OMEGALUL, CLIP, NO WAY, WTF, ???">
+        </div>
+      </div>
+      <div>
+        <label class="text-sm">Scan Range <span class="text-slate-500">(leave blank to scan the whole VOD)</span></label>
+        <div class="mt-1 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-end">
+          <div><span class="text-xs text-slate-400">Scan From (HH:MM:SS or MM:SS)</span>
+            <input id="scanFrom" class="field mt-1 font-mono" placeholder="start of VOD" autocomplete="off" spellcheck="false" title="e.g. 1:25:30, 45:10 or 1h25m30s"></div>
+          <div><span class="text-xs text-slate-400">Scan To (HH:MM:SS or MM:SS)</span>
+            <input id="scanTo" class="field mt-1 font-mono" placeholder="end of VOD" autocomplete="off" spellcheck="false" title="e.g. 2:10:00, 130:00 or 2h10m"></div>
+          <button id="btnResetRange" type="button" class="btn btn-ghost"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Reset Range</button>
+        </div>
+        <div id="rangeHint" class="text-xs mt-1 min-h-[1rem] text-slate-500">Full VOD</div>
+      </div>
+      <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-300">
+        <label class="flex items-center gap-2"><input id="optComments" type="checkbox" checked class="accent-violet-500"> YouTube: use comment timestamps</label>
+        <label class="flex items-center gap-2"><input id="optRefresh" type="checkbox" class="accent-violet-500"> Twitch: force fresh chat download</label>
+        <label class="flex items-center gap-2" title="Without this, a VOD you already scanned (same range) loads instantly from cache/"><input id="optForce" type="checkbox" class="accent-violet-500"> Force rescan (ignore saved scan)</label>
+      </div>
+    </div>
+
+    <!-- 9:16 configurator -->
+    <div class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs font-bold tracking-widest text-slate-500">EXPORT FORMAT &amp; 9:16 SPLIT-SCREEN</div>
+        <div id="modeSeg" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+          <button data-mode="vertical" class="on">9:16 Split-Screen</button>
+          <button data-mode="raw">Raw 16:9</button>
+          <button data-mode="both">Both</button>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-[1fr_150px] gap-4">
+        <div class="space-y-3">
+          <div>
+            <label class="flex justify-between text-sm"><span>Top (Cam) / Bottom (Gameplay)</span><b id="splitVal" class="text-emerald2 font-mono">35% / 65%</b></label>
+            <input id="splitSlider" type="range" min="25" max="60" step="0.1" value="35">
+          </div>
+          <div class="flex flex-wrap gap-2" id="presets">
+            <button class="chip on" data-preset="top-left">Top-Left Cam</button>
+            <button class="chip" data-preset="top-right">Top-Right Cam</button>
+            <button class="chip" data-preset="bottom-left">Bottom-Left Cam</button>
+            <button class="chip" data-preset="bottom-right">Bottom-Right Cam</button>
+            <button class="chip" data-preset="full">Full Screen Action</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="btnDetectCam" type="button" class="btn btn-ghost !py-1.5" title="Find the streamer's webcam (boxed overlay or green-screen) in 5 frames at the top hype moment"><i data-lucide="scan-face" class="w-4 h-4 text-violet-300"></i><span>Auto-Detect Cam</span></button>
+            <button id="btnSavePreset" type="button" class="btn btn-ghost !py-1.5" title="Remember this TOP + BOTTOM layout for this streamer (presets.json)"><i data-lucide="bookmark-plus" class="w-4 h-4 text-emerald-300"></i>Save Preset</button>
+            <span id="camStatus" class="text-xs text-slate-500 min-w-0">Scan a VOD to auto-detect the webcam.</span>
+            <a id="camDebug" href="#" target="_blank" rel="noopener" class="hidden text-[11px] font-semibold text-violet-300 hover:text-white underline">View detection</a>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-400">Cam in TOP ZONE</span>
+            <div id="fitSeg" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+              <button data-fit="fit" class="on" title="Show the WHOLE webcam crop - nothing cut off (blurred bars only if the shape can't match)">Fit whole cam</button>
+              <button data-fit="fill" title="Fill the TOP ZONE completely - edges of the cam crop may be cut">Fill (crop)</button>
+            </div>
+          </div>
+          <div>
+            <label class="text-sm">On-Screen Hook Title <span class="text-slate-500">(optional, burned into the top)</span></label>
+            <input id="hookTitle" class="field mt-1" maxlength="120" placeholder="e.g. He did NOT expect that…">
+          </div>
+        </div>
+        <div class="flex gap-3 items-start justify-center">
+          <div id="cropStage" class="relative w-[150px] aspect-video rounded-md overflow-hidden border border-edge bg-obsidian shrink-0 cursor-zoom-in" title="Click to open the full detection frame">
+            <img id="cropImg" class="absolute inset-0 w-full h-full object-cover opacity-60 hidden" alt="">
+            <div id="camBox" class="absolute border-2 border-violet2 bg-violet2/25 text-[8px] font-bold text-violet-200 flex items-start p-0.5">CAM</div>
+            <div id="gameBox" class="absolute border-2 border-emerald2 bg-emerald2/15 text-[8px] font-bold text-emerald-200 flex items-end justify-end p-0.5">GAME</div>
+          </div>
+          <div id="mock" class="relative w-[52px] rounded-md overflow-hidden border border-edge shrink-0" style="aspect-ratio:9/16">
+            <div id="mockTop" class="absolute inset-x-0 top-0 bg-violet2/40 text-[7px] font-bold text-center pt-1 text-violet-100" style="height:35%">CAM</div>
+            <div id="mockBot" class="absolute inset-x-0 bottom-0 bg-emerald2/30 text-[7px] font-bold text-center pt-1 text-emerald-100" style="height:65%">GAME</div>
+            <div class="absolute left-[7%] w-[78%] h-[6%] top-[11%] bg-black/70 rounded-sm"></div>
+          </div>
+        </div>
+      </div>
+      <details class="rounded-xl border border-edge bg-obsidian/60">
+        <summary class="px-3 py-2 text-sm text-slate-300 flex items-center gap-2"><i data-lucide="crop" class="w-4 h-4"></i>Advanced crop boxes (% of the source frame)</summary>
+        <div class="grid sm:grid-cols-2 gap-x-6 gap-y-2 p-3 pt-1">
+          <div class="space-y-1"><div class="flex items-center justify-between gap-2"><div class="text-xs font-bold text-violet-300">TOP ZONE · Cam / Reaction</div><button id="btnDetectCam2" type="button" class="text-[11px] font-semibold text-violet-300 hover:text-white flex items-center gap-1"><i data-lucide="scan-face" class="w-3.5 h-3.5"></i>Auto-Detect Cam</button></div><div id="camSliders"></div></div>
+          <div class="space-y-1"><div class="text-xs font-bold text-emerald-300">BOTTOM ZONE · Gameplay / Action</div><div id="gameSliders"></div></div>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ===== PROGRESS ===== -->
+<section id="progressPanel" class="card p-4 hidden">
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex items-center gap-2 min-w-0"><span id="progressSpin" class="inline-flex animate-spin"><i data-lucide="loader-circle" class="w-4 h-4 text-violet2"></i></span><span id="progressStage" class="text-sm font-semibold truncate">Working…</span></div>
+    <div class="flex items-center gap-3"><span id="progressPct" class="font-mono text-sm text-emerald2">0%</span>
+      <button id="btnCancel" class="btn btn-ghost !py-1"><i data-lucide="square" class="w-3.5 h-3.5"></i>Cancel</button></div>
+  </div>
+  <div class="mt-3 h-2.5 rounded-full bg-obsidian overflow-hidden border border-edge"><div id="progressBar" class="h-full rounded-full transition-all duration-500" style="width:0%;background:linear-gradient(90deg,#8B5CF6,#10B981)"></div></div>
+  <details class="mt-3" open><summary class="text-xs text-slate-500 flex items-center gap-1"><i data-lucide="terminal" class="w-3.5 h-3.5"></i>Live log</summary>
+    <div id="progressLog" class="log mt-2 h-36 overflow-y-auto bg-obsidian border border-edge rounded-lg p-2 space-y-0.5"></div></details>
+</section>
+
+<div id="alerts" class="space-y-3"></div>
+
+<!-- ===== RESULTS ===== -->
+<section id="videoCard" class="card p-4 hidden"></section>
+
+<section id="chartCard" class="card p-4 hidden">
+  <div class="flex items-center justify-between mb-2">
+    <div class="font-bold flex items-center gap-2"><i data-lucide="activity" class="w-4 h-4 text-violet2"></i><span id="chartTitle">Hype Timeline</span></div>
+    <div class="text-xs text-slate-500">Click a peak to jump to its clip card</div>
+  </div>
+  <div class="h-56"><canvas id="hypeChart"></canvas></div>
+</section>
+
+<section id="momentsSection" class="hidden space-y-4">
+  <div class="flex flex-wrap items-center gap-3">
+    <div class="font-bold text-lg flex items-center gap-2"><i data-lucide="flame" class="w-5 h-5 text-amber-400"></i>Detected Moments <span id="momentCount" class="text-slate-500 text-sm font-medium"></span></div>
+    <div class="flex-1"></div>
+    <select id="sortSel" class="field !w-auto"><option value="score">Sort: Hype Score</option><option value="time">Sort: Chronological</option></select>
+    <select id="filterSel" class="field !w-auto"><option value="all">Show: All</option><option value="new">Show: Not clipped yet</option><option value="clipped">Show: Clipped only</option></select>
+    <button id="btnTop5" class="btn btn-ghost"><i data-lucide="list-checks" class="w-4 h-4"></i>Select Top 5</button>
+    <button id="btnClear" class="btn btn-ghost">Clear</button>
+    <button id="btnBatch" class="btn btn-green" disabled><i data-lucide="download" class="w-4 h-4"></i>Batch Export Selected (<span id="selCount">0</span>)</button>
+  </div>
+  <div id="grid" class="grid md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+  <div id="empty" class="card p-8 text-center text-slate-400 hidden"></div>
+</section>
+
+<footer class="text-center text-xs text-slate-600 py-6">PeakCuts runs 100% on your PC. Nothing is uploaded, nothing is capped.</footer>
+</main>
+
+<!-- ===== PREVIEW MODAL ===== -->
+<div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 p-4">
+  <div class="card w-full max-w-3xl max-h-[94vh] overflow-hidden flex flex-col">
+    <div class="flex items-center gap-3 p-3 border-b border-edge">
+      <div id="modalTitle" class="font-bold truncate flex-1">Clip preview</div>
+      <div id="modalTabs" class="seg flex bg-obsidian border border-edge rounded-xl p-1"></div>
+      <button id="modalClose" class="btn btn-ghost !p-2"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="bg-black flex items-center justify-center min-h-0 flex-1"><video id="modalVideo" controls playsinline class="max-h-[72vh] max-w-full"></video></div>
+    <div class="flex flex-wrap items-center gap-2 p-3 border-t border-edge">
+      <span id="modalInfo" class="text-xs text-slate-400 flex-1 truncate"></span>
+      <a id="modalDownload" class="btn btn-ghost" download><i data-lucide="download" class="w-4 h-4"></i>Download</a>
+      <button id="modalFolder" class="btn btn-ghost"><i data-lucide="folder-open" class="w-4 h-4"></i>Show in folder</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== INSTANT STREAM PREVIEW (zero download) ===== -->
+<div id="streamModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 p-4">
+  <div class="card w-full max-w-4xl max-h-[94vh] overflow-hidden flex flex-col">
+    <div class="flex items-center gap-3 p-3 border-b border-edge">
+      <i data-lucide="zap" class="w-4 h-4 text-amber-400 shrink-0"></i>
+      <div id="streamTitle" class="font-bold truncate flex-1">Instant Preview</div>
+      <span class="text-[10px] font-bold tracking-widest px-2 py-1 rounded-md glow-violet hidden sm:inline">NO DOWNLOAD</span>
+      <button id="streamClose" class="btn btn-ghost !p-2" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div id="streamFrameWrap" class="bg-black w-full aspect-video"></div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 p-3 border-t border-edge text-sm">
+      <div class="flex items-center gap-2">
+        <span class="text-slate-400">Clip</span>
+        <span id="streamRange" class="font-mono font-semibold text-emerald-300">00:00:00 → 00:00:00</span>
+        <span id="streamLen" class="px-2 py-0.5 rounded-md text-xs font-bold bg-obsidian border border-edge text-slate-300">0s</span>
+      </div>
+      <div class="flex items-center gap-1 text-xs">
+        <span class="text-slate-400 mr-1">Start</span>
+        <button class="nudge" data-snudge="startAdj" data-d="-2">−2s</button><button class="nudge" data-snudge="startAdj" data-d="2">+2s</button>
+        <span class="text-slate-400 mx-1">End</span>
+        <button class="nudge" data-snudge="endAdj" data-d="-2">−2s</button><button class="nudge" data-snudge="endAdj" data-d="2">+2s</button>
+        <button id="streamReplay" class="nudge ml-1" title="Jump back to the clip start">↺ Replay</button>
+      </div>
+      <div class="flex-1"></div>
+      <a id="streamExternal" class="btn btn-ghost" target="_blank" rel="noopener" title="Open the stream at this time in a new tab (if the embed won't play)"><i data-lucide="external-link" class="w-4 h-4"></i>Open on site</a>
+      <button id="streamDetect" class="btn btn-ghost" title="Detect the webcam using frames from this moment"><i data-lucide="scan-face" class="w-4 h-4 text-violet-300"></i>Auto-Detect Cam here</button>
+      <button id="streamCut" class="btn btn-green"><i data-lucide="scissors" class="w-4 h-4"></i>Cut &amp; Render 9:16</button>
+      <button id="streamCloseBtn" class="btn btn-ghost">Close</button>
+    </div>
+    <div id="streamNote" class="px-3 pb-3 -mt-1 text-xs text-slate-500">Streams straight from the platform player. Nothing is downloaded and nothing is saved to exports/.</div>
+  </div>
+</div>
+
+<div id="toasts" class="fixed bottom-4 right-4 z-[60] space-y-2"></div>
+
+<script>
+'use strict';
+/* ====================== null-safe DOM helpers ====================== */
+const $ = (s, root = document) => (root && root.querySelector) ? root.querySelector(s) : null;
+const $$ = (s, root = document) => (root && root.querySelectorAll) ? [...root.querySelectorAll(s)] : [];
+const el = x => (typeof x === 'string' ? $(x) : x) || null;          // selector or element -> element | null
+const show = x => { const e = el(x); if (e) e.classList.remove('hidden'); };
+const hide = x => { const e = el(x); if (e) e.classList.add('hidden'); };
+const cls = (x, name, on) => { const e = el(x); if (e) e.classList.toggle(name, !!on); };
+const txt = (x, v) => { const e = el(x); if (e) e.textContent = v; };
+const setHtml = (x, v) => { const e = el(x); if (e) e.innerHTML = v; };
+const val = (x, d = '') => { const e = el(x); return e && e.value != null ? e.value : d; };
+const setVal = (x, v) => { const e = el(x); if (e) e.value = v; };
+const isChecked = (x, d = false) => { const e = el(x); return e ? !!e.checked : d; };
+const setDisabled = (x, v) => { const e = el(x); if (e) e.disabled = !!v; };
+const setStyle = (x, props) => { const e = el(x); if (e) Object.assign(e.style, props); };
+const on = (x, ev, fn) => { const e = el(x); if (e) e.addEventListener(ev, fn); };
+/* run a render step; a failure is logged to the console but never becomes a user-facing "failed" banner */
+const safe = (fn, label = 'ui') => { try { return fn(); } catch (e) { console.error('[PeakCuts] ' + label + ' failed:', e); return undefined; } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener" class="underline text-violet-300">$1</a>');
+const icons = () => { try { lucide.createIcons(); } catch (e) {} };
+function hms(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+}
+function shortHms(sec) { const t = hms(sec); return t.startsWith('00:') ? t.slice(3) : t; }
+async function api(path, opts = {}) {
+  const o = { method: opts.body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' } };
+  if (opts.body) o.body = JSON.stringify(opts.body);
+  const r = await fetch(path, o);
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) { const e = new Error(j.error || ('HTTP ' + r.status)); e.status = r.status; e.hint = j.hint || null; e.code = j.code || null; throw e; }
+  return j;
+}
+function toast(msg, kind = 'info') {
+  const box = el('#toasts'); if (!box) return;
+  const t = document.createElement('div');
+  const col = kind === 'error' ? 'border-red-500/60' : kind === 'ok' ? 'border-emerald-500/60' : 'border-violet-500/60';
+  t.className = `card ${col} px-4 py-2.5 text-sm shadow-xl max-w-sm`;
+  t.textContent = msg;
+  box.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+/* ====================== state ====================== */
+const PRESETS = {
+  'top-left':     { cam: { x: 0,   y: 0,   w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
+  'top-right':    { cam: { x: .74, y: 0,   w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
+  'bottom-left':  { cam: { x: 0,   y: .70, w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
+  'bottom-right': { cam: { x: .74, y: .70, w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
+  'full':         { cam: { x: 0,   y: 0,   w: 1,   h: 1   }, game: { x: .20, y: 0, w: .60, h: 1 } },
+};
+const CAM_DETECT_VERSION = 2;    // must match DETECT_VERSION in app.py
+const cfg = { mode: 'vertical', split: 35, preset: 'top-left', camMode: '', camFit: 'fit', detectVersion: null, cam: { ...PRESETS['top-left'].cam }, game: { ...PRESETS['top-left'].game } };
+const state = { scanId: null, key: null, platform: null, meta: null, range: null, moments: [], timeline: null,
+  sort: 'score', filter: 'all', chart: null, camFrame: null, camDebug: null, detecting: false, streamerPreset: null, hlId: null, scanning: false, currentJob: null, chartWarned: false };
+
+function saveCfg() {
+  try {
+    localStorage.setItem('peakcuts', JSON.stringify({
+      cfg, pre: val('#preSlider'), post: val('#postSlider'), max: val('#maxClips'),
+      kw: val('#keywords'), title: val('#hookTitle'), url: val('#urlInput'), comments: isChecked('#optComments', true),
+    }));
+  } catch (e) {}
+}
+function loadCfg() {
+  try {
+    const s = JSON.parse(localStorage.getItem('peakcuts') || 'null');
+    if (!s) return;
+    if (s.cfg && s.cfg.cam && s.cfg.game) Object.assign(cfg, s.cfg);
+    setVal('#preSlider', s.pre ?? 12); setVal('#postSlider', s.post ?? 15);
+    setVal('#maxClips', s.max ?? 15); if (s.kw) setVal('#keywords', s.kw);
+    setVal('#hookTitle', s.title ?? ''); setVal('#urlInput', s.url ?? '');
+    const c = el('#optComments'); if (c) c.checked = s.comments !== false;
+  } catch (e) {}
+}
+
+/* ====================== dependency pills ====================== */
+let depInfo = null;
+async function refreshStatus() {
+  try {
+    depInfo = await api('/api/status');
+    const set = (id, label, d) => {
+      const e = el(id); if (!e || !d) return;
+      e.className = 'pill ' + (d.ok ? 'ok' : 'bad');
+      e.innerHTML = `<span class="dot"></span>${label}: <b>${d.ok ? 'Ready' : 'Missing'}</b>`;
+      e.title = d.ok ? (d.version || d.path || '') : 'Click for setup help';
+    };
+    set('#pill-ffmpeg', 'FFmpeg', depInfo.ffmpeg);
+    set('#pill-ytdlp', 'yt-dlp', depInfo.yt_dlp);
+    set('#pill-twitch', 'TwitchDownloaderCLI', depInfo.twitch_cli);
+    set('#pill-opencv', 'Cam Detect', depInfo.opencv);
+  } catch (e) {}
+}
+function pillClick(key, name) {
+  if (!depInfo || !depInfo[key]) return;
+  const d = depInfo[key];
+  if (d.ok) { toast(`${name}: ${d.version || d.path}`, 'ok'); return; }
+  showAlert({ kind: 'error', title: `${name} is missing`, message: '', hint: d.hint });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ====================== alerts ====================== */
+function showAlert({ kind = 'info', title, message, hint }) {
+  const box = el('#alerts'); if (!box) { console.warn('[PeakCuts]', title, message); return; }
+  const col = kind === 'error' ? ['border-red-500/50', 'bg-red-500/10', 'text-red-300', 'triangle-alert']
+    : kind === 'warn' ? ['border-amber-500/50', 'bg-amber-500/10', 'text-amber-300', 'info']
+    : kind === 'ok' ? ['border-emerald-500/50', 'bg-emerald-500/10', 'text-emerald-300', 'circle-check']
+    : ['border-violet-500/40', 'bg-violet-500/10', 'text-violet-300', 'info'];
+  const a = document.createElement('div');
+  a.className = `rounded-xl border ${col[0]} ${col[1]} p-4 flex gap-3`;
+  a.innerHTML = `<i data-lucide="${col[3]}" class="w-5 h-5 ${col[2]} shrink-0 mt-0.5"></i><div class="text-sm min-w-0">
+    ${title ? `<div class="font-bold ${col[2]}">${esc(title)}</div>` : ''}
+    ${message ? `<div class="text-slate-200 mt-0.5 break-words">${linkify(message)}</div>` : ''}
+    ${hint ? `<div class="text-slate-400 mt-2 whitespace-pre-line">${linkify(hint)}</div>` : ''}</div>
+    <button class="ml-auto text-slate-500 hover:text-white self-start" aria-label="Dismiss">✕</button>`;
+  const b = $('button', a); if (b) b.onclick = () => a.remove();
+  box.appendChild(a);
+  icons();
+}
+const clearAlerts = () => setHtml('#alerts', '');
+
+/* ====================== scan range ====================== */
+function parseTs(s) {
+  s = (s || '').trim();
+  if (!s) return { ok: true, sec: null };
+  let m = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i);
+  if (m && (m[1] || m[2] || m[3])) return { ok: true, sec: (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) };
+  if (/^\d{1,7}$/.test(s)) return { ok: true, sec: +s };
+  const parts = s.split(':').map(p => p.trim());
+  if ((parts.length === 2 || parts.length === 3) && parts.every(p => /^\d{1,6}$/.test(p))) {
+    const n = parts.map(Number);
+    const [h, mi, se] = n.length === 2 ? [0, n[0], n[1]] : n;
+    if (se >= 60 || (n.length === 3 && mi >= 60)) return { ok: false, error: `"${s}": minutes and seconds must be below 60` };
+    return { ok: true, sec: h * 3600 + mi * 60 + se };
+  }
+  return { ok: false, error: `"${s}" is not a valid time (use HH:MM:SS or MM:SS)` };
+}
+function readRange() {
+  const fromStr = val('#scanFrom').trim(), toStr = val('#scanTo').trim();
+  const a = parseTs(fromStr), b = parseTs(toStr);
+  if (!a.ok) return { ok: false, error: 'Scan From ' + a.error };
+  if (!b.ok) return { ok: false, error: 'Scan To ' + b.error };
+  if (a.sec != null && b.sec != null && b.sec <= a.sec) return { ok: false, error: 'Scan To must be later than Scan From' };
+  return { ok: true, fromStr, toStr, from: a.sec, to: b.sec };
+}
+function updateRangeHint() {
+  const h = el('#rangeHint'); if (!h) return;
+  const r = readRange();
+  if (!r.ok) { h.textContent = r.error; h.className = 'text-xs mt-1 min-h-[1rem] text-red-400'; return; }
+  const f = r.from == null ? 'start of VOD' : hms(r.from), t = r.to == null ? 'end of VOD' : hms(r.to);
+  h.textContent = (r.from == null && r.to == null) ? 'Full VOD' : `Scanning ${f} → ${t}`;
+  h.className = 'text-xs mt-1 min-h-[1rem] ' + ((r.from == null && r.to == null) ? 'text-slate-500' : 'text-emerald-300');
+}
+function resetRange() { setVal('#scanFrom', ''); setVal('#scanTo', ''); updateRangeHint(); }
+
+/* ====================== controls ====================== */
+function boxSliders(container, key) {
+  const wrap = el(container); if (!wrap) return;
+  wrap.innerHTML = ['x', 'y', 'w', 'h'].map(k => `
+    <label class="flex items-center gap-2 text-xs text-slate-400"><span class="w-12">${{ x: 'Left', y: 'Top', w: 'Width', h: 'Height' }[k]}</span>
+      <input type="range" min="0" max="100" step="1" data-box="${key}" data-k="${k}"><b class="font-mono w-9 text-right text-slate-200" data-out="${key}-${k}"></b></label>`).join('');
+  $$('input', wrap).forEach(inp => inp.addEventListener('input', () => {
+    const b = cfg[key], k = inp.dataset.k, v = (+inp.value || 0) / 100;
+    b[k] = v;
+    if (k === 'w') b.x = Math.min(b.x, 1 - b.w);
+    if (k === 'h') b.y = Math.min(b.y, 1 - b.h);
+    if (k === 'x') b.x = Math.min(v, 1 - b.w);
+    if (k === 'y') b.y = Math.min(v, 1 - b.h);
+    cfg.preset = '';
+    syncCrop(); saveCfg();
+  }));
+}
+function syncCrop() {
+  for (const key of ['cam', 'game']) {
+    const b = cfg[key]; if (!b) continue;
+    for (const k of ['x', 'y', 'w', 'h']) {
+      const inp = $(`input[data-box="${key}"][data-k="${k}"]`);
+      if (inp) inp.value = Math.round(b[k] * 100);
+      txt(`[data-out="${key}-${k}"]`, Math.round(b[k] * 100) + '%');
+    }
+    setStyle(key === 'cam' ? '#camBox' : '#gameBox', { left: b.x * 100 + '%', top: b.y * 100 + '%', width: b.w * 100 + '%', height: b.h * 100 + '%' });
+  }
+  setVal('#splitSlider', cfg.split);
+  setStyle('#mockTop', { height: cfg.split + '%' });
+  setStyle('#mockBot', { height: (100 - cfg.split) + '%' });
+  $$('#presets .chip').forEach(c => c.classList.toggle('on', c.dataset.preset === cfg.preset));
+  $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === cfg.mode));
+  $$('#fitSeg button').forEach(b => b.classList.toggle('on', b.dataset.fit === (cfg.camFit || 'fit')));
+  const sp = Math.round(cfg.split * 10) / 10;
+  txt('#splitVal', `${sp}% / ${Math.round((100 - sp) * 10) / 10}%`);
+  const dbg = el('#camDebug');
+  if (dbg) { if (state.camDebug) { dbg.href = state.camDebug; dbg.classList.remove('hidden'); } else dbg.classList.add('hidden'); }
+}
+function updateCropThumb() {
+  const img = el('#cropImg'); if (!img) return;
+  const src = state.camFrame || (state.meta && state.meta.thumbnail) || '';     // real analysed frame beats the thumbnail
+  if (src) { img.src = src; img.classList.remove('hidden'); }
+  else img.classList.add('hidden');
+}
+function bindControls() {
+  boxSliders('#camSliders', 'cam'); boxSliders('#gameSliders', 'game');
+  on('#preSlider', 'input', () => { txt('#preVal', val('#preSlider') + 's'); updateAllRanges(); saveCfg(); });
+  on('#postSlider', 'input', () => { txt('#postVal', val('#postSlider') + 's'); updateAllRanges(); saveCfg(); });
+  on('#splitSlider', 'input', e => { cfg.split = +e.target.value; syncCrop(); saveCfg(); });
+  $$('#presets .chip').forEach(c => c.addEventListener('click', () => {
+    const p = PRESETS[c.dataset.preset]; if (!p) return;
+    cfg.cam = { ...p.cam }; cfg.game = { ...p.game }; cfg.preset = c.dataset.preset; cfg.camMode = ''; cfg.detectVersion = null; syncCrop(); saveCfg();
+  }));
+  $$('#modeSeg button').forEach(b => b.addEventListener('click', () => { cfg.mode = b.dataset.mode; syncCrop(); saveCfg(); }));
+  ['#maxClips', '#keywords', '#hookTitle', '#urlInput', '#optComments'].forEach(s => on(s, 'change', saveCfg));
+  on('#btnPaste', 'click', async () => {
+    try { setVal('#urlInput', (await navigator.clipboard.readText()).trim()); saveCfg(); autoLoadForUrl(val('#urlInput')); }
+    catch (e) { toast('Clipboard access was blocked - press Ctrl+V in the box instead.', 'error'); }
+  });
+  on('#urlInput', 'keydown', e => { if (e.key === 'Enter') startScan(); });
+  on('#btnScan', 'click', startScan);
+  on('#scanFrom', 'input', updateRangeHint); on('#scanTo', 'input', updateRangeHint);
+  on('#scanFrom', 'keydown', e => { if (e.key === 'Enter') startScan(); });
+  on('#scanTo', 'keydown', e => { if (e.key === 'Enter') startScan(); });
+  on('#btnResetRange', 'click', resetRange);
+  on('#btnCancel', 'click', async () => { if (state.currentJob) { try { await api(`/api/jobs/${state.currentJob}/cancel`, { body: {} }); } catch (e) {} } });
+  on('#btnOpenExports', 'click', () => openFolder());
+  on('#pill-ffmpeg', 'click', () => pillClick('ffmpeg', 'FFmpeg'));
+  on('#pill-ytdlp', 'click', () => pillClick('yt_dlp', 'yt-dlp'));
+  on('#pill-twitch', 'click', () => pillClick('twitch_cli', 'TwitchDownloaderCLI'));
+  on('#pill-opencv', 'click', () => pillClick('opencv', 'OpenCV (webcam auto-detection)'));
+  on('#btnDetectCam', 'click', () => runDetectCam({}));
+  on('#btnDetectCam2', 'click', () => runDetectCam({}));
+  on('#btnSavePreset', 'click', saveStreamerPreset);
+  $$('#fitSeg button').forEach(b => b.addEventListener('click', () => { cfg.camFit = b.dataset.fit; syncCrop(); saveCfg(); }));
+  on('#cropStage', 'click', () => { const u = state.camDebug || state.camFrame; if (u) window.open(u, '_blank', 'noopener'); });
+  on('#sortSel', 'change', e => { state.sort = e.target.value; safe(renderMoments, 'renderMoments'); });
+  on('#filterSel', 'change', e => { state.filter = e.target.value; safe(renderMoments, 'renderMoments'); });
+  on('#btnTop5', 'click', () => { state.moments.forEach(m => m.ui.selected = m.rank <= 5); safe(renderMoments, 'renderMoments'); });
+  on('#btnClear', 'click', () => { state.moments.forEach(m => m.ui.selected = false); safe(renderMoments, 'renderMoments'); });
+  on('#btnBatch', 'click', () => { const ids = state.moments.filter(m => m.ui.selected).map(m => m.id); if (ids.length) startCut(ids); });
+  on('#savedScans', 'change', () => setDisabled('#btnLoadSaved', !val('#savedScans')));
+  on('#btnLoadSaved', 'click', loadSavedScan);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeStreamModal(); closeModal(); } });
+  on('#urlInput', 'change', () => autoLoadForUrl(val('#urlInput')));
+}
+async function openFolder(rel, action) {
+  try { await api('/api/open-exports', { body: { path: rel || '', action: action || '' } }); }
+  catch (e) { toast(e.message, 'error'); }
+}
+
+/* ====================== job polling / progress ====================== */
+function updateProgress(j) {
+  show('#progressPanel');
+  txt('#progressStage', j.stage || 'Working…');
+  txt('#progressPct', Math.round(j.progress || 0) + '%');
+  const bar = el('#progressBar');
+  if (bar) {
+    bar.style.width = Math.max(j.progress || 0, j.indeterminate ? 6 : 0) + '%';
+    bar.classList.toggle('stripes', !!j.indeterminate);
+  }
+  const log = el('#progressLog');
+  if (log) {
+    for (const l of j.logs || []) {
+      const d = document.createElement('div');
+      d.className = { error: 'text-red-400', warn: 'text-amber-300', ok: 'text-emerald-400' }[l.level] || 'text-slate-300';
+      d.textContent = `[${l.t}] ${l.msg}`;
+      log.appendChild(d);
+    }
+    while (log.childNodes.length > 400) log.removeChild(log.firstChild);
+    log.scrollTop = log.scrollHeight;
+  }
+}
+function resetProgress() {
+  setHtml('#progressLog', '');
+  setStyle('#progressBar', { width: '0%' });
+  cls('#progressSpin', 'animate-spin', true);
+  txt('#progressStage', 'Starting…'); txt('#progressPct', '0%');
+}
+async function pollJob(id, onTick) {
+  let since = 0, fails = 0;
+  state.currentJob = id;
+  for (;;) {
+    let j;
+    try { j = await api(`/api/jobs/${id}?since=${since}`); fails = 0; }
+    catch (e) {
+      if (e.status === 404) return { status: 'error', error: { message: e.message, hint: null }, logs: [] };
+      if (++fails >= 20) return { status: 'error', error: { message: 'Lost connection to the PeakCuts server. Is the console window still running?', hint: null }, logs: [] };
+      await sleep(1500); continue;
+    }
+    since = j.log_count;
+    safe(() => updateProgress(j), 'updateProgress');
+    if (onTick) safe(() => onTick(j), 'onTick');          // a UI hiccup must never abort the poll loop
+    if (['done', 'error', 'cancelled'].includes(j.status)) {
+      cls('#progressSpin', 'animate-spin', false);
+      return j;
+    }
+    await sleep(700);
+  }
+}
+
+/* ====================== saved scans ====================== */
+async function refreshSavedScans(selectKey) {
+  const sel = el('#savedScans'); if (!sel) return;
+  try {
+    const r = await api('/api/scans');
+    const list = r.scans || [];
+    if (!list.length) { sel.innerHTML = '<option value="">No saved scans yet</option>'; setDisabled('#btnLoadSaved', true); return; }
+    sel.innerHTML = '<option value="">Select a saved scan…</option>' + list.map(s => {
+      const rg = s.range && s.range.custom ? ` · ${s.range.start_hms}→${s.range.end_hms}` : ' · full VOD';
+      const label = `[${s.platform === 'twitch' ? 'Twitch' : 'YouTube'}] ${(s.title || 'Untitled').slice(0, 50)}${rg} · ${s.moments} moments${s.clipped ? ` · ${s.clipped} clipped` : ''}`;
+      return `<option value="${esc(s.key)}">${esc(label)}</option>`;
+    }).join('');
+    if (selectKey) sel.value = selectKey;
+    setDisabled('#btnLoadSaved', !sel.value);
+  } catch (e) { console.warn('[PeakCuts] could not list saved scans', e); }
+}
+function showLoadedScan(result, how) {
+  clearAlerts();
+  hide('#progressPanel');
+  ['videoCard', 'chartCard', 'momentsSection'].forEach(hide);
+  state.meta = null;
+  applyScanResult(result);
+  const n = state.moments.filter(m => isClipped(m)).length;
+  const rg = result.range && result.range.custom ? ` for ${hms(result.range.start)} → ${hms(result.range.end)}` : '';
+  showAlert({ kind: 'ok', title: how,
+    message: `${state.moments.length} moments${rg}` + (result.saved_at ? ` (saved ${String(result.saved_at).replace('T', ' ')})` : '') +
+      `. ${n ? n + ' already clipped: their cards keep the "Saved" badge with Preview / Open buttons for the existing files.' : 'None of them have been clipped yet.'}` +
+      ' Tick "Force rescan" and press Scan Stream to analyse it again.' });
+  setVal('#savedScans', result.key || ''); setDisabled('#btnLoadSaved', !val('#savedScans'));
+  if (state.meta && state.meta.url) { setVal('#urlInput', state.meta.url); saveCfg(); }
+}
+async function loadScanByKey(key, how = 'Saved scan loaded') {
+  const r = await api('/api/scans/' + encodeURIComponent(key));
+  showLoadedScan(r.result, how);
+}
+async function loadSavedScan() {
+  const key = val('#savedScans');
+  if (!key || state.scanning) return;
+  setDisabled('#btnLoadSaved', true);
+  try { await loadScanByKey(key); }
+  catch (e) { showAlert({ kind: 'error', title: 'Could not load saved scan', message: e.message }); }
+  finally { setDisabled('#btnLoadSaved', !val('#savedScans')); }
+}
+/* on page refresh / when a URL is entered: show that VOD's saved scan straight away */
+async function autoLoadForUrl(url) {
+  url = (url || '').trim();
+  if (!url || state.scanning) return;
+  try {
+    const r = await api('/api/scans/lookup?url=' + encodeURIComponent(url));
+    if (!r.key || r.key === state.key || state.scanning) return;
+    await loadScanByKey(r.key, 'Loaded your saved scan of this VOD');
+  } catch (e) { console.warn('[PeakCuts] auto-load skipped', e); }
+}
+
+/* ====================== scanning ====================== */
+function finishScan() { state.scanning = false; setDisabled('#btnScan', false); }
+async function startScan() {
+  if (state.scanning) return;
+  const url = val('#urlInput').trim();
+  if (!url) { toast('Paste a Twitch VOD or YouTube link first.', 'error'); return; }
+  const rng = readRange();
+  if (!rng.ok) { updateRangeHint(); toast(rng.error, 'error'); return; }
+  saveCfg();
+  state.scanning = true; setDisabled('#btnScan', true);
+  Object.assign(state, { scanId: null, key: null, meta: null, range: null, moments: [], timeline: null, hlId: null });
+  clearAlerts();
+  ['videoCard', 'chartCard', 'momentsSection'].forEach(hide);
+  resetProgress();
+  let job = null;
+  try {
+    const r = await api('/api/scan', { body: {
+      url, max_clips: +val('#maxClips') || 15, keywords: val('#keywords'),
+      use_comments: isChecked('#optComments', true), refresh_chat: isChecked('#optRefresh'),
+      force: isChecked('#optForce'), scan_from: rng.fromStr, scan_to: rng.toStr } });
+    if (r.cached && r.result) {                       // saved scan for this VOD + range: no work needed
+      finishScan();
+      showLoadedScan(r.result, 'Loaded saved scan (no rescan needed)');
+      safe(() => refreshSavedScans(r.result.key), 'refreshSavedScans');
+      return;
+    }
+    job = await pollJob(r.job_id, j => {
+      if (j.meta && !state.meta) { state.meta = j.meta; state.platform = j.platform; safe(renderVideoCard, 'renderVideoCard'); safe(updateCropThumb, 'cropThumb'); }
+    });
+  } catch (e) {
+    finishScan();
+    showAlert({ kind: 'error', title: 'Scan failed', message: e.message });      // the request itself failed
+    return;
+  }
+  finishScan();
+  // ---- the job outcome decides the banner; rendering problems can never turn a success into an error ----
+  if (job.status === 'error') {
+    const er = job.error || {};
+    showAlert({ kind: 'error', title: 'Scan failed', message: er.message || 'Unknown error (see the console window for details).', hint: er.hint });
+  } else if (job.status === 'cancelled') {
+    toast('Scan cancelled.');
+  } else if (job.status === 'done' && job.result) {
+    applyScanResult(job.result);
+    safe(() => { if (state.moments.length) toast(`Found ${state.moments.length} moments`, 'ok'); }, 'toast');
+    safe(() => refreshSavedScans(job.result.key), 'refreshSavedScans');
+  }
+}
+
+/* shows a finished (or loaded) scan; every step is isolated so one failure never blocks the others */
+function applyScanResult(res) {
+  state.scanId = res.scan_id; state.key = res.key || null; state.platform = res.platform; state.meta = res.meta;
+  state.timeline = res.timeline || null; state.range = res.range || null; state.hlId = null;
+  state.camFrame = (res.cam_detect && res.cam_detect.frame_url) || null; state.camDebug = (res.cam_detect && res.cam_detect.debug_url) || null; state.streamerPreset = res.preset || null;
+  state.moments = (res.moments || []).map(m => ({
+    ...m, ui: { startAdj: 0, endAdj: 0, mode: 'default', title: '', selected: false, status: '',
+      files: (m.clips && Object.keys(m.clips).length) ? { ...m.clips } : null } }));
+  safe(() => (res.warnings || []).forEach(w => showAlert({ kind: w.level === 'warn' ? 'warn' : 'info',
+    title: w.code === 'no_heatmap' ? "No 'Most Replayed' data" : '', message: w.message })), 'warnings');
+  safe(renderVideoCard, 'renderVideoCard');
+  safe(updateCropThumb, 'updateCropThumb');
+  show('#momentsSection');
+  safe(renderMoments, 'renderMoments');            // cards first, so they always appear
+  safe(renderChart, 'renderChart');                // then the timeline
+  safe(() => applyStreamerLayout(res), 'applyStreamerLayout');
+  requestAnimationFrame(() => safe(() => { if (state.chart) state.chart.resize(); }, 'chart.resize'));
+}
+
+/* ====================== video card ====================== */
+function renderVideoCard() {
+  const m = state.meta, box = el('#videoCard'); if (!m || !box) return;
+  const tw = m.platform === 'twitch';
+  const rg = state.range && state.range.custom
+    ? `<span class="flex items-center gap-1 text-emerald-300"><i data-lucide="scan-line" class="w-3.5 h-3.5"></i>Scanned ${esc(hms(state.range.start))} → ${esc(hms(state.range.end))}</span>` : '';
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="flex gap-4 items-center">
+    <div class="w-40 aspect-video rounded-lg overflow-hidden bg-obsidian border border-edge shrink-0">
+      ${m.thumbnail ? `<img src="${esc(m.thumbnail)}" class="w-full h-full object-cover" alt="" onerror="this.style.display='none'">` : ''}</div>
+    <div class="min-w-0">
+      <span class="text-[10px] font-bold tracking-widest px-2 py-0.5 rounded ${tw ? 'glow-violet' : 'glow-amber'}">${tw ? 'TWITCH VOD' : 'YOUTUBE'}</span>
+      <div class="font-bold text-lg mt-1 truncate" title="${esc(m.title)}">${esc(m.title)}</div>
+      <div class="text-sm text-slate-400 flex flex-wrap gap-x-4 gap-y-1 mt-1">
+        <span class="flex items-center gap-1"><i data-lucide="user" class="w-3.5 h-3.5"></i>${esc(m.channel)}</span>
+        <span class="flex items-center gap-1"><i data-lucide="clock" class="w-3.5 h-3.5"></i>${esc(m.duration_hms)}</span>
+        ${m.upload_date ? `<span class="flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i>${esc(m.upload_date)}</span>` : ''}
+        ${rg}
+      </div></div></div>`;
+  icons();
+}
+
+/* ====================== chart ====================== */
+const scoreColor = s => s >= 85 ? '#10B981' : s >= 65 ? '#F59E0B' : '#8B5CF6';
+function renderChart() {
+  if (state.chart) { try { state.chart.destroy(); } catch (e) {} state.chart = null; }
+  const t = state.timeline, canvas = el('#hypeChart');
+  if (!t || !(t.points || []).length || !canvas) { hide('#chartCard'); return; }
+  if (typeof Chart === 'undefined') {
+    hide('#chartCard');
+    if (!state.chartWarned) { state.chartWarned = true; toast('Timeline chart could not load (Chart.js needs an internet connection). Moments are still shown.', 'error'); }
+    return;
+  }
+  show('#chartCard');
+  txt('#chartTitle', (t.label || 'Hype') + ' timeline');
+  const ctx = canvas.getContext('2d'); if (!ctx) return;
+  const grad = ctx.createLinearGradient(0, 0, 0, 220);
+  grad.addColorStop(0, 'rgba(139,92,246,.55)'); grad.addColorStop(1, 'rgba(139,92,246,0)');
+  Chart.defaults.color = '#94A3B8';
+  Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
+  const xmin = t.start != null ? t.start : 0, xmax = t.end != null ? t.end : t.duration;
+  state.chart = new Chart(ctx, {
+    type: 'line',
+    data: { datasets: [
+      { label: t.label, data: t.points.map(([x, y]) => ({ x, y })), borderColor: '#8B5CF6', backgroundColor: grad, fill: true,
+        tension: .25, pointRadius: 0, borderWidth: 1.6, order: 2 },
+      { label: 'Peaks', data: state.moments.map(m => ({ x: m.t, y: m.chart_y, id: m.id, rank: m.rank, score: m.score })), showLine: false,
+        pointRadius: c => c.raw && c.raw.id === state.hlId ? 10 : 6, pointHoverRadius: 10,
+        pointBackgroundColor: c => c.raw ? scoreColor(c.raw.score) : '#8B5CF6',
+        pointBorderColor: c => (c.raw && isClippedId(c.raw.id)) ? '#FFFFFF' : '#0B0E14', pointBorderWidth: 2, order: 1 },
+    ] },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: { mode: 'nearest', axis: 'x', intersect: false },
+      scales: {
+        x: { type: 'linear', min: xmin, max: xmax, grid: { color: '#1F2937' }, ticks: { maxTicksLimit: 9, callback: v => shortHms(v) } },
+        y: { min: 0, max: 105, grid: { color: '#1F2937' }, ticks: { callback: v => v <= 100 ? v : '' } },
+      },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        title: it => hms(it[0].parsed.x),
+        label: c => c.dataset.label === 'Peaks' ? `#${c.raw.rank} · hype ${c.raw.score}/100${isClippedId(c.raw.id) ? ' · clipped' : ''}` : `${t.label}: ${Math.round(c.parsed.y)}`,
+      } } },
+      onClick: (evt, _els, chart) => {
+        let best = null, bd = 1e9;
+        for (const m of state.moments) {
+          const d = Math.abs(chart.scales.x.getPixelForValue(m.t) - evt.x);
+          if (d < bd) { bd = d; best = m; }
+        }
+        if (best && bd < 30) focusCard(best.id);
+      },
+    },
+  });
+}
+function focusCard(id) {
+  state.hlId = id;
+  const c = el(`#card-${id}`);
+  if (c) {
+    c.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash');
+  }
+  if (state.chart) safe(() => state.chart.update('none'), 'chart.update');
+}
+
+/* ====================== moment cards ====================== */
+const byId = id => state.moments.find(m => m.id === id) || null;
+const isClipped = m => !!(m && m.ui && m.ui.files && Object.keys(m.ui.files).length);
+const isClippedId = id => isClipped(byId(id));
+function clipRange(m) {
+  const pre = +val('#preSlider', 12), post = +val('#postSlider', 15), dur = state.meta ? state.meta.duration : 1e9;
+  const start = Math.max(0, m.t - pre + m.ui.startAdj);
+  const end = Math.min(dur, Math.max(start + 3, m.t + post + m.ui.endAdj));
+  return { start, end, len: end - start };
+}
+function userColor(name) { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 70% 68%)`; }
+function effMode(m) { return m.ui.mode === 'default' ? cfg.mode : m.ui.mode; }
+const VARIANT_LABEL = { vertical: '9:16 Short', raw: 'Raw 16:9' };
+
+function filesHtml(m) {
+  const f = m.ui.files; if (!f || !Object.keys(f).length) return '';
+  return Object.keys(f).map(k => `<div class="flex items-center gap-1">
+    <button class="btn btn-ghost !py-1 !text-xs" data-act="play" data-id="${m.id}" data-v="${k}" title="Preview ${esc(f[k].rel)}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>Preview ${VARIANT_LABEL[k] || k} · ${((f[k].size || 0) / 1048576).toFixed(1)} MB</button>
+    <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="openfile" data-id="${m.id}" data-v="${k}" title="Open the file in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>Open</button>
+    <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="reveal" data-id="${m.id}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button></div>`).join('');
+}
+function cardHtml(m) {
+  const r = clipRange(m), tw = state.platform === 'twitch', clipped = isClipped(m);
+  const badge = m.score >= 85 ? 'glow-green' : m.score >= 65 ? 'glow-amber' : 'glow-violet';
+  let body;
+  if (tw) {
+    const chat = m.chat || [];
+    body = `<div class="flex items-center gap-2 text-xs mb-2">
+        <span class="px-2 py-0.5 rounded-md glow-amber font-bold">${m.multiplier}x avg chat</span>
+        <span class="text-slate-400">${m.msgs_10s} msgs / 10s</span><span class="text-slate-500">·</span><span class="text-slate-400">${m.kw_pct}% hype words</span></div>
+      <div class="bg-obsidian border border-edge rounded-lg p-2 space-y-1 max-h-36 overflow-y-auto text-[13px]">
+      ${chat.length ? chat.map(c => `<div class="flex gap-1.5"><b style="color:${userColor(c.user)}" class="shrink-0">${esc(c.user)}:</b>
+        <span class="text-slate-200 break-words min-w-0">${esc(c.text)}</span>${c.count > 1 ? `<span class="ml-auto shrink-0 text-[10px] font-bold text-amber-300 bg-amber-500/10 rounded px-1.5 self-start">×${c.count}</span>` : ''}</div>`).join('')
+        : '<div class="text-slate-500">No readable chat messages.</div>'}</div>`;
+  } else {
+    const cm = m.comments || [];
+    body = `<div class="mb-2"><div class="flex justify-between text-xs mb-1"><span class="text-slate-400">${m.intensity == null ? 'Comment callout' : 'Replay intensity'}</span>
+        <b class="text-emerald-300">${m.intensity == null ? '—' : m.intensity + '%'}</b></div>
+        <div class="h-2 rounded-full bg-obsidian border border-edge overflow-hidden"><div class="h-full" style="width:${m.intensity ?? 0}%;background:linear-gradient(90deg,#8B5CF6,#10B981)"></div></div></div>
+      <div class="flex flex-wrap gap-1.5 text-[11px] mb-2">
+        ${m.mentions ? `<span class="px-2 py-0.5 rounded-md glow-amber font-semibold">${m.mentions} comment${m.mentions > 1 ? 's' : ''} cite this time</span>` : ''}
+        ${m.refined ? '<span class="px-2 py-0.5 rounded-md glow-violet font-semibold">snapped to comment timestamp</span>' : ''}</div>
+      <div class="bg-obsidian border border-edge rounded-lg p-2 space-y-1 max-h-28 overflow-y-auto text-[13px]">
+      ${cm.length ? cm.map(c => `<div class="text-slate-300 break-words">“${esc(c.text)}”${c.likes ? ` <span class="text-slate-500">· ${c.likes} 👍</span>` : ''}</div>`).join('')
+        : '<div class="text-slate-500">No comment callouts near this peak.</div>'}</div>`;
+  }
+  return `<article id="card-${m.id}" class="card p-4 flex flex-col gap-3 ${clipped ? 'border-emerald-500/40' : ''} ${m.ui.selected ? 'ring-1 ring-violet-500/70' : ''}">
+    <div class="flex items-center gap-2">
+      <span class="w-9 h-9 rounded-lg bg-obsidian border border-edge flex items-center justify-center font-extrabold text-violet-300">#${m.rank}</span>
+      <div class="font-mono font-semibold text-lg">${esc(m.timestamp)}</div>
+      <span id="clipped-${m.id}" class="${clipped ? '' : 'hidden'} text-[10px] font-extrabold tracking-wider px-2 py-1 rounded-md glow-green flex items-center gap-1" title="A clip for this moment already exists in exports/"><i data-lucide="circle-check" class="w-3 h-3"></i>SAVED</span>
+      <div class="flex-1"></div>
+      <span class="px-2.5 py-1 rounded-lg text-sm font-extrabold ${badge}">${m.score}/100</span>
+      <span class="px-2 py-1 rounded-lg text-xs font-bold bg-obsidian border border-edge text-slate-300" id="len-${m.id}">${Math.round(r.len)}s</span>
+    </div>
+    ${body}
+    <div class="rounded-lg border border-edge p-2.5 space-y-2">
+      <div class="flex items-center justify-between gap-2 text-xs">
+        <span class="text-slate-400 w-10">Start</span>
+        <div class="flex gap-1"><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="startAdj" data-d="-2">−2s</button><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="startAdj" data-d="2">+2s</button></div>
+        <span class="text-slate-400 w-8 text-center">End</span>
+        <div class="flex gap-1"><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="endAdj" data-d="-2">−2s</button><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="endAdj" data-d="2">+2s</button></div>
+        <span id="range-${m.id}" class="font-mono text-[11px] text-emerald-300 ml-auto">${hms(r.start)} → ${hms(r.end)}</span>
+      </div>
+      <div class="grid grid-cols-[1fr_110px] gap-2">
+        <input class="field !py-1.5 !text-xs" data-act="title" data-id="${m.id}" maxlength="120" placeholder="Per-clip hook title (overrides global)" value="${esc(m.ui.title)}">
+        <select class="field !py-1.5 !text-xs" data-act="mode" data-id="${m.id}">
+          <option value="default" ${m.ui.mode === 'default' ? 'selected' : ''}>Default</option>
+          <option value="vertical" ${m.ui.mode === 'vertical' ? 'selected' : ''}>9:16</option>
+          <option value="raw" ${m.ui.mode === 'raw' ? 'selected' : ''}>Raw 16:9</option>
+          <option value="both" ${m.ui.mode === 'both' ? 'selected' : ''}>Both</option></select>
+      </div>
+    </div>
+    <div id="files-${m.id}" class="flex flex-col gap-1.5 empty:hidden">${filesHtml(m)}</div>
+    <div class="flex flex-wrap items-center gap-2 mt-auto">
+      <label class="flex items-center gap-2 text-sm text-slate-300 cursor-pointer mr-1"><input type="checkbox" data-act="select" data-id="${m.id}" class="accent-violet-500 w-4 h-4" ${m.ui.selected ? 'checked' : ''}>Select</label>
+      <span id="status-${m.id}" class="text-xs text-slate-400 flex-1 truncate text-right">${esc(m.ui.status || (clipped ? '✓ Saved' : ''))}</span>
+      <button class="btn btn-ghost" data-act="instant" data-id="${m.id}" title="Watch this moment in the stream player: no download, nothing saved"><i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>Instant Preview</button>
+      <button id="cutbtn-${m.id}" class="btn btn-primary" data-act="cut" data-id="${m.id}"><i data-lucide="${clipped ? 'refresh-cw' : 'play'}" class="w-4 h-4"></i>${clipped ? 'Cut Again' : 'Cut &amp; Preview'}</button>
+    </div></article>`;
+}
+function renderMoments() {
+  show('#momentsSection');
+  let list = [...state.moments].sort((a, b) => state.sort === 'time' ? a.t - b.t : a.rank - b.rank);
+  if (state.filter === 'new') list = list.filter(m => !isClipped(m));
+  if (state.filter === 'clipped') list = list.filter(m => isClipped(m));
+  const nClipped = state.moments.filter(isClipped).length;
+  txt('#momentCount', state.moments.length ? `(${state.moments.length}${nClipped ? ` · ${nClipped} clipped` : ''})` : '');
+  setHtml('#grid', list.map(cardHtml).join(''));
+  const empty = el('#empty');
+  if (empty) {
+    empty.classList.toggle('hidden', list.length > 0);
+    if (!list.length) empty.innerHTML = state.moments.length
+      ? '<div class="font-bold text-slate-200 mb-1">Nothing matches this filter</div>Change "Show:" above to see the other moments.'
+      : '<div class="font-bold text-slate-200 mb-1">No moments to show</div>No usable peaks were found for this video / range. See the notice above for details.';
+  }
+  updateSel(); icons();
+  if (state.chart) safe(() => state.chart.update('none'), 'chart.update');
+}
+function updateSel() {
+  const n = state.moments.filter(m => m.ui.selected).length;
+  txt('#selCount', n); setDisabled('#btnBatch', n === 0);
+}
+function updateAllRanges() { if (state.meta) state.moments.forEach(updateRange); }
+function updateRange(m) {
+  const r = clipRange(m);
+  txt(`#range-${m.id}`, `${hms(r.start)} → ${hms(r.end)}`);
+  txt(`#len-${m.id}`, Math.round(r.len) + 's');
+}
+/* refresh everything on one card that depends on its clips, without re-rendering (keeps typed titles) */
+function updateClippedUi(m) {
+  if (!m) return;
+  const clipped = isClipped(m);
+  cls(`#clipped-${m.id}`, 'hidden', !clipped);
+  cls(`#card-${m.id}`, 'border-emerald-500/40', clipped);
+  setHtml(`#files-${m.id}`, filesHtml(m));
+  const b = el(`#cutbtn-${m.id}`);
+  if (b) b.innerHTML = `<i data-lucide="${clipped ? 'refresh-cw' : 'play'}" class="w-4 h-4"></i>${clipped ? 'Cut Again' : 'Cut &amp; Preview'}`;
+  icons();
+  const nClipped = state.moments.filter(isClipped).length;
+  txt('#momentCount', `(${state.moments.length}${nClipped ? ` · ${nClipped} clipped` : ''})`);
+  if (state.chart) safe(() => state.chart.update('none'), 'chart.update');
+}
+function setStatus(id, t) { const m = byId(id); if (m) m.ui.status = t; txt(`#status-${id}`, t); }
+
+document.addEventListener('click', e => {
+  const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null; if (!t) return;
+  const m = byId(t.dataset.id); if (!m) return;
+  const act = t.dataset.act, f = m.ui.files && m.ui.files[t.dataset.v];
+  if (act === 'nudge') { m.ui[t.dataset.f] += +t.dataset.d; updateRange(m); if (streamCtx && streamCtx.m === m) refreshStreamInfo(); }
+  else if (act === 'cut') startCut([m.id], true);
+  else if (act === 'instant') openStreamPreview(m);
+  else if (act === 'play') openModal(m, t.dataset.v);
+  else if (act === 'openfile' && f) openFolder(f.rel, 'open');
+  else if (act === 'reveal' && f) openFolder(f.rel);
+});
+document.addEventListener('input', e => {
+  const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null; if (!t) return;
+  const m = byId(t.dataset.id); if (m && t.dataset.act === 'title') m.ui.title = t.value;
+});
+document.addEventListener('change', e => {
+  const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null; if (!t) return;
+  const m = byId(t.dataset.id); if (!m) return;
+  if (t.dataset.act === 'mode') m.ui.mode = t.value;
+  if (t.dataset.act === 'select') {
+    m.ui.selected = t.checked; updateSel();
+    cls(`#card-${m.id}`, 'ring-1', t.checked); cls(`#card-${m.id}`, 'ring-violet-500/70', t.checked);
+  }
+});
+
+/* ====================== exporting ====================== */
+async function startCut(ids, preview = false, modeOverride = null) {
+  if (!state.scanId || !state.meta) return;
+  if (!depInfo || !depInfo.ffmpeg || !depInfo.ffmpeg.ok) await refreshStatus();
+  if (depInfo && depInfo.ffmpeg && !depInfo.ffmpeg.ok) { pillClick('ffmpeg', 'FFmpeg'); return; }
+  const clips = ids.map(id => {
+    const m = byId(id), r = clipRange(m);
+    return { moment_id: id, start: r.start, end: r.end, mode: modeOverride || effMode(m), title: m.ui.title };
+  });
+  const settings = { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit' };
+  ids.forEach(id => setStatus(id, 'Queued…'));
+  resetProgress();
+  let job = null;
+  try {
+    const r = await api('/api/cut', { body: { scan_id: state.scanId, clips, settings, cam_mode: cfg.camMode || '', detect_version: cfg.detectVersion } });
+    job = await pollJob(r.job_id, j => ids.forEach(id => setStatus(id, j.progress < 100 ? `${Math.round(j.progress)}% · ${j.stage}` : '')));
+  } catch (e) {
+    ids.forEach(id => setStatus(id, 'Failed'));
+    showAlert({ kind: 'error', title: 'Export failed', message: e.message });   // the request itself failed
+    return;
+  }
+  if (job.status === 'done' && job.result) applyCutResult(job.result, ids, preview);
+  else if (job.status === 'cancelled') { ids.forEach(id => setStatus(id, 'Cancelled')); toast('Export cancelled.'); }
+  else {
+    ids.forEach(id => setStatus(id, 'Failed'));
+    const er = job.error || {};
+    showAlert({ kind: 'error', title: 'Export failed', message: er.message || 'Unknown error (see the console window for details).', hint: er.hint });
+  }
+}
+/* success path: nothing in here may produce an "Export failed" banner */
+function applyCutResult(result, ids, preview) {
+  const done = new Set();
+  for (const c of (result.clips || [])) {
+    safe(() => {
+      const m = byId(c.moment_id); if (!m) return;
+      m.ui.files = { ...(m.ui.files || {}), ...c.files };
+      done.add(m.id); setStatus(m.id, '✓ Saved'); updateClippedUi(m);
+    }, 'apply clip');
+  }
+  ids.forEach(id => { if (!done.has(id)) setStatus(id, 'Failed'); });
+  safe(() => (result.failures || []).forEach(f => showAlert({ kind: 'error', title: 'A clip failed', message: f.message })), 'failures');
+  safe(() => toast(`${(result.clips || []).length} clip(s) saved to exports/${result.folder}`, 'ok'), 'toast');
+  safe(() => refreshSavedScans(state.key), 'refreshSavedScans');
+  safe(() => {
+    if ((result.clips || []).some(c => c.files && c.files.vertical) && state.meta) {
+      state.streamerPreset = { cam: { ...cfg.cam }, game: { ...cfg.game }, split: cfg.split / 100, cam_mode: cfg.camMode || null,
+        cam_fit: cfg.camFit, detect_version: cfg.detectVersion, source: 'export' };
+      setCamStatus('preset', `Layout saved as ${state.meta.channel}'s preset (on export)`);
+    }
+  }, 'preset note');
+  if (preview && result.clips && result.clips.length) {
+    safe(() => {
+      const m = byId(result.clips[0].moment_id);
+      if (m && m.ui.files) openModal(m, m.ui.files.vertical && result.clips[0].files.vertical ? 'vertical' : (result.clips[0].files.raw ? 'raw' : Object.keys(m.ui.files)[0]));
+    }, 'open preview');
+  }
+}
+
+/* ====================== preview modal ====================== */
+let modalCtx = null;
+function openModal(m, variant) {
+  const files = m && m.ui && m.ui.files; if (!files || !files[variant]) return;
+  const f = files[variant], modal = el('#modal'), v = el('#modalVideo');
+  if (!modal || !v) return;
+  modalCtx = { m, variant };
+  txt('#modalTitle', `#${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
+  txt('#modalInfo', `exports/${f.rel}`);
+  v.src = f.url; try { v.load(); const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
+  const dl = el('#modalDownload'); if (dl) { dl.href = f.url; dl.setAttribute('download', f.rel.split('/').pop()); }
+  const tabs = el('#modalTabs');
+  if (tabs) {
+    tabs.innerHTML = Object.keys(files).map(k => `<button data-v="${k}" class="${k === variant ? 'on' : ''}">${k === 'vertical' ? '9:16' : 'Raw 16:9'}</button>`).join('');
+    tabs.style.display = Object.keys(files).length > 1 ? 'flex' : 'none';
+    $$('button', tabs).forEach(b => b.addEventListener('click', () => openModal(m, b.dataset.v)));
+  }
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+}
+function closeModal() {
+  const v = el('#modalVideo');
+  if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+  const modal = el('#modal');
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+  modalCtx = null;
+}
+on('#modalClose', 'click', closeModal);
+on('#modal', 'click', e => { if (e.target && e.target.id === 'modal') closeModal(); });
+on('#modalFolder', 'click', () => {
+  if (!modalCtx) return;
+  const f = modalCtx.m.ui.files && modalCtx.m.ui.files[modalCtx.variant];
+  if (f) openFolder(f.rel);
+});
+
+/* ====================== instant stream preview (zero download) ====================== */
+let streamCtx = null;
+function twitchTime(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return `${String(h).padStart(2, '0')}h${String(m).padStart(2, '0')}m${String(s).padStart(2, '0')}s`;
+}
+function embedUrls(m) {
+  const meta = state.meta || {}, r = clipRange(m), vid = encodeURIComponent(meta.video_id || '');
+  if (state.platform === 'twitch') {
+    const parents = ['localhost'];
+    const host = (location && location.hostname) || '';
+    if (host && !parents.includes(host)) parents.push(host);
+    const p = parents.map(h => 'parent=' + encodeURIComponent(h)).join('&');
+    return { embed: `https://player.twitch.tv/?video=${vid}&t=${twitchTime(r.start)}&${p}&autoplay=true&muted=false`,
+      external: `https://www.twitch.tv/videos/${vid}?t=${twitchTime(r.start)}`, r };
+  }
+  const s = Math.floor(r.start), e = Math.ceil(r.end);
+  return { embed: `https://www.youtube.com/embed/${vid}?start=${s}&end=${e}&autoplay=1&rel=0&playsinline=1`,
+    external: `https://www.youtube.com/watch?v=${vid}&t=${s}s`, r };
+}
+function destroyStreamFrame() {
+  const wrap = el('#streamFrameWrap'); if (!wrap) return;
+  $$('iframe', wrap).forEach(f => { try { f.src = 'about:blank'; } catch (e) {} f.remove(); });   // stops audio at once
+  wrap.innerHTML = '';
+}
+function loadStreamFrame() {
+  if (!streamCtx) return;
+  const wrap = el('#streamFrameWrap'); if (!wrap) return;
+  destroyStreamFrame();
+  const u = embedUrls(streamCtx.m);
+  const f = document.createElement('iframe');
+  f.src = u.embed;
+  f.className = 'w-full h-full block';
+  f.setAttribute('allow', 'autoplay; fullscreen; encrypted-media; picture-in-picture');
+  f.setAttribute('allowfullscreen', '');
+  f.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  f.setAttribute('title', 'Instant stream preview');
+  wrap.appendChild(f);
+  streamCtx.loadedStart = Math.floor(u.r.start);
+  streamCtx.loadedEnd = Math.ceil(u.r.end);
+}
+function refreshStreamInfo() {
+  if (!streamCtx) return;
+  const m = streamCtx.m, u = embedUrls(m);
+  txt('#streamTitle', `Instant Preview · #${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
+  txt('#streamRange', `${hms(u.r.start)} → ${hms(u.r.end)}`);
+  txt('#streamLen', Math.round(u.r.len) + 's');
+  const a = el('#streamExternal'); if (a) a.href = u.external;
+  if (streamCtx.loadedStart !== Math.floor(u.r.start)) { loadStreamFrame(); return; }   // start moved: re-seek
+  if (state.platform !== 'twitch' && streamCtx.loadedEnd !== Math.ceil(u.r.end)) loadStreamFrame();   // YouTube stops at end
+}
+function openStreamPreview(m) {
+  if (!m || !state.meta || !state.meta.video_id) { toast('Scan or load a VOD first.', 'error'); return; }
+  const modal = el('#streamModal'); if (!modal) return;
+  closeModal();
+  streamCtx = { m, loadedStart: null, loadedEnd: null };
+  txt('#streamNote', state.platform === 'twitch'
+    ? 'Streams straight from the Twitch player (nothing downloaded, nothing saved). Sub-only or deleted VODs may refuse to play here: use "Open on site".'
+    : 'Streams straight from the YouTube player and stops at the clip end (nothing downloaded, nothing saved).');
+  loadStreamFrame();
+  refreshStreamInfo();
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  icons();
+}
+function closeStreamModal() {
+  destroyStreamFrame();
+  const modal = el('#streamModal');
+  if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); }
+  streamCtx = null;
+}
+on('#streamClose', 'click', closeStreamModal);
+on('#streamCloseBtn', 'click', closeStreamModal);
+on('#streamModal', 'click', e => { if (e.target && e.target.id === 'streamModal') closeStreamModal(); });
+on('#streamReplay', 'click', () => { if (streamCtx) loadStreamFrame(); });
+on('#streamCut', 'click', () => {
+  if (!streamCtx) return;
+  const id = streamCtx.m.id;
+  closeStreamModal();
+  startCut([id], true, 'vertical');
+});
+$$('[data-snudge]').forEach(b => b.addEventListener('click', () => {
+  if (!streamCtx) return;
+  const m = streamCtx.m;
+  m.ui[b.dataset.snudge] += +b.dataset.d;
+  updateRange(m);           // keeps the card in sync
+  refreshStreamInfo();
+}));
+
+on('#streamDetect', 'click', () => {
+  if (!streamCtx) return;
+  runDetectCam({ timestamp: Math.max(0, streamCtx.m.t - 1.6) });     // 5 frames 0.8 s apart, centred on the peak
+});
+
+/* ====================== webcam auto-detect + per-streamer presets ====================== */
+const CAM_MODE_LABEL = { boxed_cam: 'Boxed Cam', greenscreen_cam: 'Green-Screen Cam' };
+function setCamStatus(kind, text, title = '') {
+  const e = el('#camStatus'); if (!e) return;
+  const styles = {
+    boxed_cam: 'glow-violet', greenscreen_cam: 'glow-green', preset: 'glow-amber',
+  };
+  if (styles[kind]) {
+    e.className = `text-[11px] font-bold px-2 py-1 rounded-md ${styles[kind]} min-w-0 truncate`;
+  } else if (kind === 'busy') {
+    e.className = 'text-xs text-violet-300 min-w-0 animate-pulse';
+  } else if (kind === 'error') {
+    e.className = 'text-xs text-amber-300 min-w-0';
+  } else {
+    e.className = 'text-xs text-slate-500 min-w-0';
+  }
+  e.textContent = text; e.title = title || text;
+}
+function clampBox(b) {
+  if (!b) return null;
+  const n = v => Math.max(0, Math.min(1, +v || 0));
+  const w = Math.max(0.05, n(b.w)), h = Math.max(0.05, n(b.h));
+  return { x: Math.min(n(b.x), 1 - w), y: Math.min(n(b.y), 1 - h), w, h };
+}
+function applyLayout(lay) {
+  const cam = clampBox(lay.cam), game = clampBox(lay.game);
+  if (cam) cfg.cam = cam;
+  if (game) cfg.game = game;
+  if (lay.split) cfg.split = Math.round(Math.max(25, Math.min(60, lay.split <= 1 ? lay.split * 100 : lay.split)) * 10) / 10;
+  cfg.preset = '';
+  cfg.camMode = lay.cam_mode || lay.mode || '';
+  cfg.camFit = lay.cam_fit === 'fill' ? 'fill' : 'fit';
+  cfg.detectVersion = lay.version ?? lay.detect_version ?? null;
+  syncCrop(); saveCfg(); updateCropThumb();
+}
+/* VOD loaded: streamer preset > earlier detection for this VOD > run detection now */
+function applyStreamerLayout(res) {
+  const ch = (res.meta && res.meta.channel) || 'this streamer';
+  const outdated = res.preset && res.preset.cam && res.preset.cam_mode && res.preset.detect_version !== CAM_DETECT_VERSION;
+  if (outdated && !(depInfo && depInfo.opencv && !depInfo.opencv.ok)) {
+    // preset was built from the older (face-only) detector: detect again with the full-webcam detector
+    applyLayout(res.preset);
+    runDetectCam({ auto: true, note: `${ch}'s preset came from the old detector - re-detected` });
+    return;
+  }
+  if (res.preset && res.preset.cam) {
+    applyLayout(res.preset);
+    const mode = CAM_MODE_LABEL[res.preset.cam_mode] ? ` · ${CAM_MODE_LABEL[res.preset.cam_mode]}` : '';
+    setCamStatus('preset', `${ch}'s saved preset loaded${mode}`, `Saved ${res.preset.updated_at || ''} (${res.preset.source || ''}) in presets.json`);
+    return;
+  }
+  if (res.cam_detect && res.cam_detect.cam && res.cam_detect.version === CAM_DETECT_VERSION) {
+    applyLayout({ ...res.cam_detect, cam: res.cam_detect.cam, game: res.cam_detect.game, mode: res.cam_detect.mode });
+    setCamStatus(res.cam_detect.mode, `${CAM_MODE_LABEL[res.cam_detect.mode] || 'Cam'} detected (earlier) · not saved as preset yet`);
+    return;
+  }
+  if (depInfo && depInfo.opencv && !depInfo.opencv.ok) {
+    setCamStatus('muted', 'Auto-detect needs OpenCV (run setup.bat). Pick a preset or use the sliders.');
+    return;
+  }
+  runDetectCam({ auto: true });
+}
+async function runDetectCam({ auto = false, timestamp = null, note = '' } = {}) {
+  if (!state.meta || !state.meta.url) { if (!auto) toast('Scan or load a VOD first.', 'error'); return; }
+  if (state.detecting) { if (!auto) toast('Webcam detection is already running…'); return; }
+  const key = state.key;
+  state.detecting = true;
+  ['#btnDetectCam', '#btnDetectCam2', '#streamDetect'].forEach(s => setDisabled(s, true));
+  setCamStatus('busy', `Detecting webcam${timestamp != null ? ' at ' + hms(timestamp) : ' at the top hype moment'}… (5 frames)`);
+  try {
+    const body = { vod_url: state.meta.url, scan_id: state.scanId };     // server picks the split that fits the whole cam
+    if (timestamp != null) body.timestamp = timestamp;
+    const r = await api('/api/detect-cam', { body });
+    if (state.key !== key) return;                                    // another VOD was loaded meanwhile
+    state.camFrame = r.frame_url || state.camFrame;
+    state.camDebug = r.debug_url || null;
+    applyLayout({ cam: r.cam || r, game: r.game, mode: r.mode, split: r.split, cam_fit: r.cam_fit || 'fit', version: r.version });
+    const label = CAM_MODE_LABEL[r.mode] || 'Cam';
+    const px = r.details && r.details.cam_px_in_source ? ` (${r.details.cam_px_in_source[0]}×${r.details.cam_px_in_source[1]} px)` : '';
+    setCamStatus(r.mode, `${note ? note + ' · ' : ''}${label}${px} detected at ${r.timestamp_hms || hms(r.timestamp)} · Save Preset to keep it`,
+      r.mode === 'boxed_cam' ? 'Snapped to the outer edges of the webcam rectangle'
+        : (r.details && r.details.method === 'silhouette' ? 'No border: cropped to the streamer\'s full keyed silhouette'
+          : 'No border and the silhouette was unclear: framed head to chest around the face'));
+    if (!auto) toast(`${label} detected - crop boxes updated`, 'ok');
+  } catch (e) {
+    if (state.key !== key) return;
+    setCamStatus('error', (auto ? 'Auto-detect: ' : '') + e.message);
+    if (!auto) showAlert({ kind: 'warn', title: 'Webcam not detected', message: e.message, hint: e.hint });
+  } finally {
+    state.detecting = false;
+    ['#btnDetectCam', '#btnDetectCam2', '#streamDetect'].forEach(s => setDisabled(s, false));
+  }
+}
+async function saveStreamerPreset() {
+  if (!state.meta) { toast('Scan or load a VOD first so PeakCuts knows which streamer this is.', 'error'); return; }
+  try {
+    const r = await api('/api/preset', { body: { scan_id: state.scanId, platform: state.platform, channel: state.meta.channel,
+      split: cfg.split / 100, cam: cfg.cam, game: cfg.game, cam_mode: cfg.camMode || '', cam_fit: cfg.camFit || 'fit',
+      detect_version: cfg.detectVersion } });
+    state.streamerPreset = r.preset;
+    setCamStatus('preset', `Saved as ${state.meta.channel}'s preset${CAM_MODE_LABEL[cfg.camMode] ? ' · ' + CAM_MODE_LABEL[cfg.camMode] : ''}`);
+    toast(`Layout saved for ${state.meta.channel}`, 'ok');
+  } catch (e) { showAlert({ kind: 'error', title: 'Could not save preset', message: e.message }); }
+}
+
+/* ====================== init ====================== */
+safe(loadCfg, 'loadCfg');
+safe(bindControls, 'bindControls');
+txt('#preVal', val('#preSlider', 12) + 's');
+txt('#postVal', val('#postSlider', 15) + 's');
+safe(syncCrop, 'syncCrop');
+safe(updateRangeHint, 'updateRangeHint');
+refreshStatus();
+refreshSavedScans();
+autoLoadForUrl(val('#urlInput'));      // page refresh: bring back the last scan of this VOD
+setInterval(refreshStatus, 30000);
+icons();
+</script>
+</body>
+</html>

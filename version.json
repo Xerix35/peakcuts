@@ -1,0 +1,19 @@
+{
+  "version": "2026.12.12-3",
+  "notes": [
+    "Full-webcam detection: boxed cams snap to the outer border, green-screen cams are cut to the streamer's whole silhouette",
+    "Fit whole cam in the 9:16 TOP ZONE, top/bottom split set from the cam's shape",
+    "View detection image, presets from the old detector are re-detected automatically",
+    "New: update.bat - one double-click to get every future update from GitHub"
+  ],
+  "files": [
+    "app.py",
+    "templates/index.html",
+    "requirements.txt",
+    "setup.bat",
+    "run.bat",
+    "README.md",
+    "update.py",
+    "update.bat"
+  ]
+}

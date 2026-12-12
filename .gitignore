@@ -1,0 +1,12 @@
+# your own data - never uploaded
+exports/
+cache/
+scans/
+backups/
+venv/
+presets.json
+*.exe
+COPYRIGHT.txt
+THIRD-PARTY-LICENSES.txt
+__pycache__/
+*.update_tmp

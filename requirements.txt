@@ -1,0 +1,4 @@
+flask>=3.0
+yt-dlp[default]
+opencv-python-headless>=4.8,<5
+numpy
