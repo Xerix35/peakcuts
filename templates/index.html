@@ -116,7 +116,10 @@ tailwind.config = {
       <div class="grid sm:grid-cols-[140px_1fr] gap-4">
         <div>
           <label class="text-sm">Max Clips to Find</label>
-          <select id="maxClips" class="field mt-1"><option>10</option><option selected>15</option><option>25</option></select>
+          <input id="maxClips" type="number" min="1" max="200" step="1" value="15" inputmode="numeric" class="field mt-1 font-mono" title="Type how many clips to find (1-200)">
+          <div class="flex gap-1 mt-1">
+            <button type="button" class="chip !px-2 !py-0.5" data-maxclips="10">10</button><button type="button" class="chip !px-2 !py-0.5" data-maxclips="25">25</button><button type="button" class="chip !px-2 !py-0.5" data-maxclips="50">50</button><button type="button" class="chip !px-2 !py-0.5" data-maxclips="100">100</button>
+          </div>
         </div>
         <div>
           <label class="text-sm">Custom Hype Keywords <span class="text-slate-500">(added to the built-in list)</span></label>
@@ -349,6 +352,13 @@ function toast(msg, kind = 'info') {
 }
 
 /* ====================== state ====================== */
+const MAX_CLIPS_LIMIT = 200;      // must match MAX_CLIPS_LIMIT in app.py
+function readMaxClips(v) {
+  const s = String(v ?? '').trim();
+  if (!/^\d{1,4}$/.test(s)) return null;
+  const n = parseInt(s, 10);
+  return n >= 1 ? Math.min(n, MAX_CLIPS_LIMIT) : null;      // above the limit -> the limit
+}
 const PRESETS = {
   'top-left':     { cam: { x: 0,   y: 0,   w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
   'top-right':    { cam: { x: .74, y: 0,   w: .26, h: .30 }, game: { x: .20, y: 0, w: .60, h: 1 } },
@@ -375,7 +385,7 @@ function loadCfg() {
     if (!s) return;
     if (s.cfg && s.cfg.cam && s.cfg.game) Object.assign(cfg, s.cfg);
     setVal('#preSlider', s.pre ?? 12); setVal('#postSlider', s.post ?? 15);
-    setVal('#maxClips', s.max ?? 15); if (s.kw) setVal('#keywords', s.kw);
+    setVal('#maxClips', readMaxClips(s.max) || 15); if (s.kw) setVal('#keywords', s.kw);
     setVal('#hookTitle', s.title ?? ''); setVal('#urlInput', s.url ?? '');
     const c = el('#optComments'); if (c) c.checked = s.comments !== false;
   } catch (e) {}
@@ -515,6 +525,8 @@ function bindControls() {
   }));
   $$('#modeSeg button').forEach(b => b.addEventListener('click', () => { cfg.mode = b.dataset.mode; syncCrop(); saveCfg(); }));
   ['#maxClips', '#keywords', '#hookTitle', '#urlInput', '#optComments'].forEach(s => on(s, 'change', saveCfg));
+  on('#maxClips', 'change', () => { const n = readMaxClips(val('#maxClips')); if (n) setVal('#maxClips', n); saveCfg(); });
+  $$('[data-maxclips]').forEach(b => b.addEventListener('click', () => { setVal('#maxClips', b.dataset.maxclips); saveCfg(); }));
   on('#btnPaste', 'click', async () => {
     try { setVal('#urlInput', (await navigator.clipboard.readText()).trim()); saveCfg(); autoLoadForUrl(val('#urlInput')); }
     catch (e) { toast('Clipboard access was blocked - press Ctrl+V in the box instead.', 'error'); }
@@ -663,6 +675,9 @@ async function startScan() {
   if (!url) { toast('Paste a Twitch VOD or YouTube link first.', 'error'); return; }
   const rng = readRange();
   if (!rng.ok) { updateRangeHint(); toast(rng.error, 'error'); return; }
+  const maxClips = readMaxClips(val('#maxClips'));
+  if (!maxClips) { toast(`Max Clips to Find: type a whole number from 1 to ${MAX_CLIPS_LIMIT}.`, 'error'); const e = el('#maxClips'); if (e) e.focus(); return; }
+  setVal('#maxClips', maxClips);
   saveCfg();
   state.scanning = true; setDisabled('#btnScan', true);
   Object.assign(state, { scanId: null, key: null, meta: null, range: null, moments: [], timeline: null, hlId: null });
@@ -672,7 +687,7 @@ async function startScan() {
   let job = null;
   try {
     const r = await api('/api/scan', { body: {
-      url, max_clips: +val('#maxClips') || 15, keywords: val('#keywords'),
+      url, max_clips: maxClips, keywords: val('#keywords'),
       use_comments: isChecked('#optComments', true), refresh_chat: isChecked('#optRefresh'),
       force: isChecked('#optForce'), scan_from: rng.fromStr, scan_to: rng.toStr } });
     if (r.cached && r.result) {                       // saved scan for this VOD + range: no work needed

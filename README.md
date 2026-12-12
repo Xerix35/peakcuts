@@ -100,6 +100,12 @@ and no detection runs.
 OpenCV is installed by setup.bat (`opencv-python-headless` 4.x, which includes the face-detector file). After
 updating, run **setup.bat** once more.
 
+## Max Clips to Find
+
+Type any number from 1 to 200 (or use the 10 / 25 / 50 / 100 buttons). Peaks closer than 20 s are merged,
+so a short VOD or range can have fewer distinct moments than you ask for; PeakCuts then says how many it found.
+Asking for more clips than a saved scan holds re-scans automatically; asking for fewer just shows the top ones.
+
 ## Scan range, saved scans and "Saved" moments
 
 - **Scan From / Scan To** (HH:MM:SS or MM:SS; `1h25m30s` and plain seconds also work). Leave either or both blank for the

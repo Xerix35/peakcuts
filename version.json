@@ -1,9 +1,9 @@
 {
-  "version": "2026.12.12-4",
+  "version": "2026.12.12-5",
   "notes": [
-    "Green-screen cams: the crop now follows the camera image's real edges - where the streamer is cut by a straight line (top of the head, a shoulder) that line is used exactly, no extra gameplay above the head",
-    "Face finding uses 3 face models, skips HUD portraits and face-like gameplay (needs skin + a face that moves)",
-    "Old detections and presets are re-detected automatically"
+    "Max Clips to Find is now a box you can type into (1-200), with quick buttons for 10 / 25 / 50 / 100",
+    "If a stream has fewer distinct peaks than you asked for, PeakCuts tells you how many it found",
+    "Asking for more clips than a saved scan has re-scans automatically; Batch Export takes up to 200 clips"
   ],
   "files": [
     "app.py",

@@ -70,6 +70,7 @@ NO_WINDOW = 0x08000000 if IS_WINDOWS else 0
 
 BUCKET_SECONDS = 10      # window length used for chat velocity
 STEP_SECONDS = 5         # rolling step of the window
+MAX_CLIPS_LIMIT = 200    # highest "Max Clips to Find" accepted
 MERGE_WINDOW = 20        # spikes closer than this are merged into one moment
 BASELINE_FLOOR = 1.0     # min baseline (msgs / 10 s) to avoid silly multipliers
 CHAT_CONTEXT = 8         # +/- seconds of chat shown for each moment
@@ -569,7 +570,7 @@ def write_scan_file(scan):
             "saved_at": datetime.now().isoformat(timespec="seconds"),
             "platform": scan["platform"], "meta": scan["meta"], "range": scan.get("range"),
             "moments": moments, "timeline": scan.get("timeline"), "warnings": scan.get("warnings", []),
-            "clips": scan.get("clips", []), "cam_detect": scan.get("cam_detect"),
+            "clips": scan.get("clips", []), "cam_detect": scan.get("cam_detect"), "max_clips": scan.get("max_clips"),
         }
         path = scan_file(scan["key"])
         tmp = path.with_suffix(".tmp")
@@ -625,7 +626,7 @@ def load_saved_scan(key):
             "moments": {m["id"]: m for m in moments}, "range": data.get("range"),
             "timeline": data.get("timeline"), "warnings": data.get("warnings") or [],
             "clips": records, "created_at": data.get("created_at"), "created": time.time(),
-            "cam_detect": data.get("cam_detect")}
+            "cam_detect": data.get("cam_detect"), "max_clips": data.get("max_clips")}
     SCANS[scan_id] = scan
     return scan_result_payload(scan_id, scan, loaded=True, saved_at=data.get("saved_at"))
 
@@ -688,8 +689,8 @@ def migrate_legacy_scans():
     return n
 
 
-def cached_scan_matches(data, rs, re_):
-    """Does a saved scan cover the requested range? (blank From/To = start/end of the VOD)"""
+def cached_scan_matches(data, rs, re_, want=None):
+    """Does a saved scan cover the requested range and clip count? (blank From/To = start/end of the VOD)"""
     meta = (data or {}).get("meta") or {}
     rng = (data or {}).get("range") or {}
     dur = float(meta.get("duration") or 0)
@@ -699,6 +700,8 @@ def cached_scan_matches(data, rs, re_):
     want_e = dur if (re_ is None or re_ > dur) else re_
     have_s = float(rng.get("start", 0.0))
     have_e = float(rng.get("end", dur))
+    if want is not None and want > int(data.get("max_clips") or len(data.get("moments") or [])):
+        return False                                   # asked for more clips than that scan looked for
     return abs(want_s - have_s) < 1.0 and abs(want_e - have_e) < 1.0
 
 
@@ -1122,7 +1125,7 @@ def scan_worker(job, params):
     url = params["url"]
     platform, vid = detect_url(url)
     job["platform"] = platform
-    max_clips = int(clamp(to_float(params.get("max_clips"), 15), 5, 30))
+    max_clips = int(clamp(to_float(params.get("max_clips"), 15), 1, MAX_CLIPS_LIMIT))
     job_progress(job, 2, "Fetching video info")
     job_log(job, f"Detected {platform.title()} link ({vid}). Fetching metadata...")
     info = fetch_info(canonical_url(platform, vid))
@@ -1163,6 +1166,10 @@ def scan_worker(job, params):
         moments, timeline, warnings = analyze_youtube(job, meta["url"], info, meta, max_clips,
                                                       bool(params.get("use_comments", True)), rs, re_)
     warnings = extra_warnings + warnings
+    if len(moments) < max_clips:
+        warnings.append({"level": "info", "message":
+                         f"Found {len(moments)} of the {max_clips} clips you asked for: that's every distinct peak in "
+                         f"this {'range' if custom else 'VOD'} (moments closer than {MERGE_WINDOW}s are merged into one)."})
 
     # ---- saved scan JSON + already-clipped check ----
     key = scan_key(platform, vid)
@@ -1173,7 +1180,7 @@ def scan_worker(job, params):
     scan = {"key": key, "meta": meta, "platform": platform, "moments": {m["id"]: m for m in moments},
             "range": rng, "timeline": timeline, "warnings": warnings, "clips": records,
             "created_at": saved.get("created_at") or datetime.now().isoformat(timespec="seconds"),
-            "created": time.time(), "cam_detect": saved.get("cam_detect")}
+            "created": time.time(), "cam_detect": saved.get("cam_detect"), "max_clips": max_clips}
     SCANS[scan_id] = scan
     saved_ok = save_scan_safely(scan)
     n_clipped = sum(1 for m in moments if m.get("clipped"))
@@ -2294,12 +2301,19 @@ def api_scan():
         return jsonify({"ok": False, "error": exc.message}), 400
     if rs is not None and re_ is not None and re_ <= rs:
         return jsonify({"ok": False, "error": "Scan To must be later than Scan From."}), 400
+    try:
+        want = int(str(data.get("max_clips", 15)).strip())
+    except ValueError:
+        want = -1
+    if not 1 <= want <= MAX_CLIPS_LIMIT:
+        return jsonify({"ok": False, "error": f"Max Clips to Find must be a whole number from 1 to {MAX_CLIPS_LIMIT}."}), 400
     key = scan_key(platform, vid)
     if not data.get("force"):
         saved = read_scan_json(key)
-        if saved and cached_scan_matches(saved, rs, re_):
+        if saved and cached_scan_matches(saved, rs, re_, want):
             try:
                 payload = load_saved_scan(key)
+                payload["moments"] = [m for m in payload["moments"] if m.get("rank", 0) <= want]
                 console_log("SCANS", f"loaded cached scan {key} (tick Force rescan to re-analyse)")
                 return jsonify({"ok": True, "cached": True, "result": payload})
             except UserError as exc:
@@ -2307,7 +2321,7 @@ def api_scan():
     job = new_job("scan")
     job["platform"] = platform
     run_job(job, scan_worker, {
-        "url": url, "max_clips": data.get("max_clips"), "keywords": data.get("keywords"),
+        "url": url, "max_clips": want, "keywords": data.get("keywords"),
         "use_comments": data.get("use_comments", True), "refresh_chat": data.get("refresh_chat", False),
         "range_start": rs, "range_end": re_,
     })
@@ -2350,7 +2364,7 @@ def api_cut():
                                               "Please scan the link again."}), 404
     duration = scan["meta"]["duration"]
     clips = []
-    for c in (data.get("clips") or [])[:40]:
+    for c in (data.get("clips") or [])[:MAX_CLIPS_LIMIT]:
         if not isinstance(c, dict) or c.get("moment_id") not in scan["moments"]:
             continue
         start = clamp(to_float(c.get("start"), 0), 0, duration - 3)
