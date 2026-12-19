@@ -209,6 +209,45 @@ tailwind.config = {
   </div>
 </section>
 
+<!-- ===== QUICK CLIP ===== -->
+<section id="quickClip" class="card p-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <i data-lucide="zap" class="w-5 h-5 text-amber-400"></i>
+    <div class="font-bold text-lg">Quick Clip</div>
+    <span class="text-sm text-slate-400">Any Twitch VOD / YouTube link + a timestamp → clip &amp; render it. No scan needed.</span>
+  </div>
+  <div class="mt-3 grid lg:grid-cols-[1.6fr_1fr_1fr] gap-3">
+    <div>
+      <label class="text-xs text-slate-400">Video link</label>
+      <div class="relative mt-1">
+        <input id="qcUrl" class="field !pr-28" placeholder="https://www.twitch.tv/videos/…  or  https://youtu.be/…" autocomplete="off" spellcheck="false">
+        <button id="qcUseScan" type="button" class="btn btn-ghost absolute right-1 top-1/2 -translate-y-1/2 !py-1 !px-2 !text-[11px]" title="Use the link from the scan box above">Use scan link</button>
+      </div>
+    </div>
+    <div>
+      <label class="text-xs text-slate-400">Timestamp / Start (HH:MM:SS or MM:SS)</label>
+      <input id="qcStart" class="field mt-1 font-mono" placeholder="e.g. 1:24:15" autocomplete="off" spellcheck="false">
+    </div>
+    <div>
+      <label class="text-xs text-slate-400">End (optional)</label>
+      <input id="qcEnd" class="field mt-1 font-mono" placeholder="blank = use the buffers" autocomplete="off" spellcheck="false">
+    </div>
+  </div>
+  <div id="qcHint" class="text-xs mt-2 min-h-[1rem] text-slate-500">Enter a timestamp. With no End, the clip runs from Pre-Peak Buffer before to Post-Peak Buffer after it.</div>
+  <div class="mt-3 flex flex-wrap items-center gap-3">
+    <div id="qcFmt" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+      <button data-qfmt="vertical" class="on">9:16 Split-Screen</button>
+      <button data-qfmt="raw">Raw 16:9</button>
+      <button data-qfmt="both">Both</button>
+    </div>
+    <input id="qcTitle" class="field !w-auto flex-1 min-w-[200px]" maxlength="120" placeholder="Hook title for this clip (optional)">
+    <button id="qcPreview" type="button" class="btn btn-ghost"><i data-lucide="zap" class="w-4 h-4 text-amber-400"></i>Instant Preview</button>
+    <button id="qcClip" type="button" class="btn btn-green"><i data-lucide="scissors" class="w-4 h-4"></i>Clip &amp; Render</button>
+  </div>
+  <div class="text-[11px] text-slate-500 mt-2">9:16 layout: the streamer's saved preset if there is one, else your current layout for the same streamer, else the webcam is auto-detected at that moment.</div>
+  <div id="qcResults" class="mt-3 flex flex-col gap-2 empty:hidden"></div>
+</section>
+
 <!-- ===== PROGRESS ===== -->
 <section id="progressPanel" class="card p-4 hidden">
   <div class="flex items-center justify-between gap-3">
@@ -239,6 +278,13 @@ tailwind.config = {
     <div class="font-bold text-lg flex items-center gap-2"><i data-lucide="flame" class="w-5 h-5 text-amber-400"></i>Detected Moments <span id="momentCount" class="text-slate-500 text-sm font-medium"></span></div>
     <div class="flex-1"></div>
     <select id="sortSel" class="field !w-auto"><option value="score">Sort: Hype Score</option><option value="time">Sort: Chronological</option></select>
+    <div class="flex items-center gap-1 text-xs text-slate-400">Set all clips to
+      <div id="allFmt" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+        <button data-allfmt="vertical" title="Every clip renders as a 9:16 split-screen short">9:16</button>
+        <button data-allfmt="raw" title="Every clip is cut as a raw 16:9 clip">16:9</button>
+        <button data-allfmt="both" title="Every clip gets both files">Both</button>
+      </div>
+    </div>
     <select id="filterSel" class="field !w-auto"><option value="all">Show: All</option><option value="new">Show: Not clipped yet</option><option value="clipped">Show: Clipped only</option></select>
     <button id="btnTop5" class="btn btn-ghost"><i data-lucide="list-checks" class="w-4 h-4"></i>Select Top 5</button>
     <button id="btnClear" class="btn btn-ghost">Clear</button>
@@ -294,6 +340,7 @@ tailwind.config = {
       <div class="flex-1"></div>
       <a id="streamExternal" class="btn btn-ghost" target="_blank" rel="noopener" title="Open the stream at this time in a new tab (if the embed won't play)"><i data-lucide="external-link" class="w-4 h-4"></i>Open on site</a>
       <button id="streamDetect" class="btn btn-ghost" title="Detect the webcam using frames from this moment"><i data-lucide="scan-face" class="w-4 h-4 text-violet-300"></i>Auto-Detect Cam here</button>
+      <button id="streamCutRaw" class="btn btn-ghost" title="Cut this part as a raw 16:9 clip"><i data-lucide="rectangle-horizontal" class="w-4 h-4"></i>Cut 16:9</button>
       <button id="streamCut" class="btn btn-green"><i data-lucide="scissors" class="w-4 h-4"></i>Cut &amp; Render 9:16</button>
       <button id="streamCloseBtn" class="btn btn-ghost">Close</button>
     </div>
@@ -523,7 +570,12 @@ function bindControls() {
     const p = PRESETS[c.dataset.preset]; if (!p) return;
     cfg.cam = { ...p.cam }; cfg.game = { ...p.game }; cfg.preset = c.dataset.preset; cfg.camMode = ''; cfg.detectVersion = null; syncCrop(); saveCfg();
   }));
-  $$('#modeSeg button').forEach(b => b.addEventListener('click', () => { cfg.mode = b.dataset.mode; syncCrop(); saveCfg(); }));
+  $$('#modeSeg button').forEach(b => b.addEventListener('click', () => { cfg.mode = b.dataset.mode; syncCrop(); saveCfg(); refreshAllFmt(); }));
+  $$('[data-allfmt]').forEach(b => b.addEventListener('click', () => {
+    state.moments.forEach(m => { m.ui.mode = b.dataset.allfmt; });
+    refreshAllFmt();
+    toast(`All ${state.moments.length} clips set to ${FMT_BTN[b.dataset.allfmt]}`, 'ok');
+  }));
   ['#maxClips', '#keywords', '#hookTitle', '#urlInput', '#optComments'].forEach(s => on(s, 'change', saveCfg));
   on('#maxClips', 'change', () => { const n = readMaxClips(val('#maxClips')); if (n) setVal('#maxClips', n); saveCfg(); });
   $$('[data-maxclips]').forEach(b => b.addEventListener('click', () => { setVal('#maxClips', b.dataset.maxclips); saveCfg(); }));
@@ -734,6 +786,7 @@ function applyScanResult(res) {
   safe(renderMoments, 'renderMoments');            // cards first, so they always appear
   safe(renderChart, 'renderChart');                // then the timeline
   safe(() => applyStreamerLayout(res), 'applyStreamerLayout');
+  safe(() => { if (!val('#qcUrl').trim() && state.meta) { setVal('#qcUrl', state.meta.url); updateQuickHint(); } }, 'quick url');
   requestAnimationFrame(() => safe(() => { if (state.chart) state.chart.resize(); }, 'chart.resize'));
 }
 
@@ -841,6 +894,16 @@ function filesHtml(m) {
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="openfile" data-id="${m.id}" data-v="${k}" title="Open the file in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>Open</button>
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="reveal" data-id="${m.id}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button></div>`).join('');
 }
+const FMT_BTN = { vertical: '9:16', raw: '16:9', both: 'Both' };
+function fmtHtml(m) {
+  const cur = effMode(m);
+  return `<span class="text-slate-400">Format</span>
+    <div class="seg flex bg-obsidian border border-edge rounded-lg p-0.5">${Object.keys(FMT_BTN).map(k =>
+      `<button type="button" data-act="fmt" data-id="${m.id}" data-v="${k}" class="!px-2.5 !py-1 ${k === cur ? 'on' : ''}">${FMT_BTN[k]}</button>`).join('')}</div>
+    <span class="text-[10px] text-slate-500">${m.ui.mode === 'default' ? 'same as the global format' : 'this clip only'}</span>`;
+}
+function refreshFmt(m) { setHtml(`#fmt-${m.id}`, fmtHtml(m)); }
+function refreshAllFmt() { state.moments.forEach(refreshFmt); }
 function cardHtml(m) {
   const r = clipRange(m), tw = state.platform === 'twitch', clipped = isClipped(m);
   const badge = m.score >= 85 ? 'glow-green' : m.score >= 65 ? 'glow-amber' : 'glow-violet';
@@ -884,14 +947,8 @@ function cardHtml(m) {
         <div class="flex gap-1"><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="endAdj" data-d="-2">−2s</button><button class="nudge" data-act="nudge" data-id="${m.id}" data-f="endAdj" data-d="2">+2s</button></div>
         <span id="range-${m.id}" class="font-mono text-[11px] text-emerald-300 ml-auto">${hms(r.start)} → ${hms(r.end)}</span>
       </div>
-      <div class="grid grid-cols-[1fr_110px] gap-2">
-        <input class="field !py-1.5 !text-xs" data-act="title" data-id="${m.id}" maxlength="120" placeholder="Per-clip hook title (overrides global)" value="${esc(m.ui.title)}">
-        <select class="field !py-1.5 !text-xs" data-act="mode" data-id="${m.id}">
-          <option value="default" ${m.ui.mode === 'default' ? 'selected' : ''}>Default</option>
-          <option value="vertical" ${m.ui.mode === 'vertical' ? 'selected' : ''}>9:16</option>
-          <option value="raw" ${m.ui.mode === 'raw' ? 'selected' : ''}>Raw 16:9</option>
-          <option value="both" ${m.ui.mode === 'both' ? 'selected' : ''}>Both</option></select>
-      </div>
+      <input class="field !py-1.5 !text-xs" data-act="title" data-id="${m.id}" maxlength="120" placeholder="Per-clip hook title (overrides global)" value="${esc(m.ui.title)}">
+      <div id="fmt-${m.id}" class="flex items-center gap-2 text-xs">${fmtHtml(m)}</div>
     </div>
     <div id="files-${m.id}" class="flex flex-col gap-1.5 empty:hidden">${filesHtml(m)}</div>
     <div class="flex flex-wrap items-center gap-2 mt-auto">
@@ -952,6 +1009,7 @@ document.addEventListener('click', e => {
   if (act === 'nudge') { m.ui[t.dataset.f] += +t.dataset.d; updateRange(m); if (streamCtx && streamCtx.m === m) refreshStreamInfo(); }
   else if (act === 'cut') startCut([m.id], true);
   else if (act === 'instant') openStreamPreview(m);
+  else if (act === 'fmt') { m.ui.mode = t.dataset.v; refreshFmt(m); }
   else if (act === 'play') openModal(m, t.dataset.v);
   else if (act === 'openfile' && f) openFolder(f.rel, 'open');
   else if (act === 'reveal' && f) openFolder(f.rel);
@@ -1035,7 +1093,7 @@ function openModal(m, variant) {
   const f = files[variant], modal = el('#modal'), v = el('#modalVideo');
   if (!modal || !v) return;
   modalCtx = { m, variant };
-  txt('#modalTitle', `#${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
+  txt('#modalTitle', m.quick ? `Quick Clip · ${hms(m.quick.start)} → ${hms(m.quick.end)}` : `#${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
   txt('#modalInfo', `exports/${f.rel}`);
   v.src = f.url; try { v.load(); const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
   const dl = el('#modalDownload'); if (dl) { dl.href = f.url; dl.setAttribute('download', f.rel.split('/').pop()); }
@@ -1070,8 +1128,10 @@ function twitchTime(sec) {
   return `${String(h).padStart(2, '0')}h${String(m).padStart(2, '0')}m${String(s).padStart(2, '0')}s`;
 }
 function embedUrls(m) {
-  const meta = state.meta || {}, r = clipRange(m), vid = encodeURIComponent(meta.video_id || '');
-  if (state.platform === 'twitch') {
+  const q = streamCtx && streamCtx.quick;
+  const r = q ? { start: q.s, end: q.e, len: q.e - q.s } : clipRange(m);
+  const vid = encodeURIComponent(q ? q.vid : ((state.meta || {}).video_id || ''));
+  if ((q ? q.platform : state.platform) === 'twitch') {
     const parents = ['localhost'];
     const host = (location && location.hostname) || '';
     if (host && !parents.includes(host)) parents.push(host);
@@ -1106,19 +1166,20 @@ function loadStreamFrame() {
 }
 function refreshStreamInfo() {
   if (!streamCtx) return;
-  const m = streamCtx.m, u = embedUrls(m);
-  txt('#streamTitle', `Instant Preview · #${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
+  const m = streamCtx.m, u = embedUrls(m), q = streamCtx.quick;
+  txt('#streamTitle', q ? `Instant Preview · Quick Clip · ${hms(q.s)} → ${hms(q.e)}` : `Instant Preview · #${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
   txt('#streamRange', `${hms(u.r.start)} → ${hms(u.r.end)}`);
   txt('#streamLen', Math.round(u.r.len) + 's');
   const a = el('#streamExternal'); if (a) a.href = u.external;
   if (streamCtx.loadedStart !== Math.floor(u.r.start)) { loadStreamFrame(); return; }   // start moved: re-seek
-  if (state.platform !== 'twitch' && streamCtx.loadedEnd !== Math.ceil(u.r.end)) loadStreamFrame();   // YouTube stops at end
+  if ((q ? q.platform : state.platform) !== 'twitch' && streamCtx.loadedEnd !== Math.ceil(u.r.end)) loadStreamFrame();   // YouTube stops at end
 }
 function openStreamPreview(m) {
   if (!m || !state.meta || !state.meta.video_id) { toast('Scan or load a VOD first.', 'error'); return; }
   const modal = el('#streamModal'); if (!modal) return;
   closeModal();
   streamCtx = { m, loadedStart: null, loadedEnd: null };
+  show('#streamDetect');
   txt('#streamNote', state.platform === 'twitch'
     ? 'Streams straight from the Twitch player (nothing downloaded, nothing saved). Sub-only or deleted VODs may refuse to play here: use "Open on site".'
     : 'Streams straight from the YouTube player and stops at the clip end (nothing downloaded, nothing saved).');
@@ -1137,14 +1198,25 @@ on('#streamClose', 'click', closeStreamModal);
 on('#streamCloseBtn', 'click', closeStreamModal);
 on('#streamModal', 'click', e => { if (e.target && e.target.id === 'streamModal') closeStreamModal(); });
 on('#streamReplay', 'click', () => { if (streamCtx) loadStreamFrame(); });
-on('#streamCut', 'click', () => {
+function cutFromStream(mode) {
   if (!streamCtx) return;
+  if (streamCtx.quick) { closeStreamModal(); runQuickClip(mode); return; }
   const id = streamCtx.m.id;
   closeStreamModal();
-  startCut([id], true, 'vertical');
-});
+  startCut([id], true, mode);
+}
+on('#streamCut', 'click', () => cutFromStream('vertical'));
+on('#streamCutRaw', 'click', () => cutFromStream('raw'));
 $$('[data-snudge]').forEach(b => b.addEventListener('click', () => {
   if (!streamCtx) return;
+  if (streamCtx.quick) {                       // Quick Clip: write the nudged times back into the panel
+    const q = streamCtx.quick, d = +b.dataset.d;
+    if (b.dataset.snudge === 'startAdj') q.s = Math.max(0, Math.min(q.e - 1, q.s + d));
+    else q.e = Math.max(q.s + 1, q.e + d);
+    setVal('#qcStart', hms(q.s)); setVal('#qcEnd', hms(q.e)); updateQuickHint();
+    refreshStreamInfo();
+    return;
+  }
   const m = streamCtx.m;
   m.ui[b.dataset.snudge] += +b.dataset.d;
   updateRange(m);           // keeps the card in sync
@@ -1152,7 +1224,7 @@ $$('[data-snudge]').forEach(b => b.addEventListener('click', () => {
 }));
 
 on('#streamDetect', 'click', () => {
-  if (!streamCtx) return;
+  if (!streamCtx || streamCtx.quick) return;
   runDetectCam({ timestamp: Math.max(0, streamCtx.m.t - 1.6) });     // 5 frames 0.8 s apart, centred on the peak
 });
 
@@ -1260,6 +1332,133 @@ async function saveStreamerPreset() {
     toast(`Layout saved for ${state.meta.channel}`, 'ok');
   } catch (e) { showAlert({ kind: 'error', title: 'Could not save preset', message: e.message }); }
 }
+
+/* ====================== Quick Clip: any link + timestamp ====================== */
+const quickState = { mode: 'vertical', results: [], running: false };
+function parseVideoUrl(url) {
+  url = (url || '').trim();
+  let m = url.match(/twitch\.tv\/(?:[\w]+\/)?(?:v|videos?)\/(\d+)/i);
+  if (m) return { platform: 'twitch', vid: m[1] };
+  m = url.match(/(?:youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/i);
+  if (m) return { platform: 'youtube', vid: m[1] };
+  return null;
+}
+function readQuick() {
+  const url = val('#qcUrl').trim(), v = parseVideoUrl(url);
+  if (!url) return { ok: false, error: 'Paste a Twitch VOD or YouTube link.' };
+  if (!v) return { ok: false, error: "That doesn't look like a Twitch VOD (twitch.tv/videos/...) or YouTube link." };
+  const sStr = val('#qcStart').trim(), eStr = val('#qcEnd').trim();
+  const a = parseTs(sStr), b = parseTs(eStr);
+  if (!sStr) return { ok: false, error: 'Enter the timestamp to clip.' };
+  if (!a.ok) return { ok: false, error: 'Timestamp ' + a.error };
+  if (!b.ok) return { ok: false, error: 'End ' + b.error };
+  let s, e, t;
+  if (b.sec == null) { const pre = +val('#preSlider', 12), post = +val('#postSlider', 15); t = a.sec; s = Math.max(0, a.sec - pre); e = a.sec + post; }
+  else { if (b.sec <= a.sec) return { ok: false, error: 'End must be later than the timestamp.' }; s = a.sec; e = b.sec; t = (s + e) / 2; }
+  if (e - s > 600) return { ok: false, error: 'A Quick Clip can be at most 10 minutes long.' };
+  return { ok: true, url, ...v, sStr, eStr, s, e, t, buffers: b.sec == null };
+}
+function updateQuickHint() {
+  const h = el('#qcHint'); if (!h) return;
+  if (!val('#qcStart').trim() && !val('#qcEnd').trim()) {
+    h.className = 'text-xs mt-2 min-h-[1rem] text-slate-500';
+    h.textContent = 'Enter a timestamp. With no End, the clip runs from Pre-Peak Buffer before to Post-Peak Buffer after it.';
+    return;
+  }
+  const r = readQuick();
+  if (!r.ok) { h.className = 'text-xs mt-2 min-h-[1rem] text-red-400'; h.textContent = r.error; return; }
+  h.className = 'text-xs mt-2 min-h-[1rem] text-emerald-300';
+  h.textContent = `Clip: ${hms(r.s)} → ${hms(r.e)} (${Math.round(r.e - r.s)}s)` + (r.buffers ? ` · ${val('#preSlider', 12)}s before / ${val('#postSlider', 15)}s after ${hms(r.t)}` : '');
+}
+function openQuickPreview() {
+  const r = readQuick();
+  if (!r.ok) { updateQuickHint(); toast(r.error, 'error'); return; }
+  const modal = el('#streamModal'); if (!modal) return;
+  closeModal();
+  streamCtx = { m: null, quick: { platform: r.platform, vid: r.vid, s: r.s, e: r.e }, loadedStart: null, loadedEnd: null };
+  hide('#streamDetect');
+  txt('#streamNote', 'Quick Clip preview straight from the platform player: nothing downloaded, nothing saved. Nudge the times here, then cut.');
+  loadStreamFrame();
+  refreshStreamInfo();
+  modal.classList.remove('hidden'); modal.classList.add('flex');
+  icons();
+}
+function quickResultHtml(q, i) {
+  const f = q.files || {};
+  return `<div class="rounded-lg border border-emerald-500/30 bg-obsidian/60 p-2.5 flex flex-wrap items-center gap-2 text-sm">
+    <i data-lucide="circle-check" class="w-4 h-4 text-emerald-400"></i>
+    <span class="font-mono text-emerald-300">${hms(q.start)} → ${hms(q.end)}</span>
+    <span class="text-slate-400 truncate max-w-[340px]" title="${esc(q.title)}">${esc(q.channel)} · ${esc(q.title)}</span>
+    ${q.layout ? `<span class="text-[11px] text-slate-500">9:16 layout: ${esc(q.layout)}</span>` : ''}
+    <div class="flex-1"></div>
+    ${Object.keys(f).map(k => `<button class="btn btn-ghost !py-1 !text-xs" data-qact="play" data-qi="${i}" data-v="${k}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>${k === 'vertical' ? '9:16' : '16:9'} · ${((f[k].size || 0) / 1048576).toFixed(1)} MB</button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-qact="open" data-qi="${i}" data-v="${k}" title="Open in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-qact="reveal" data-qi="${i}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>`).join('')}
+  </div>`;
+}
+function renderQuickResults() {
+  setHtml('#qcResults', quickState.results.map((q, i) => quickResultHtml(q, i)).reverse().join(''));
+  icons();
+}
+async function runQuickClip(modeOverride) {
+  if (quickState.running) { toast('A Quick Clip is already rendering…'); return; }
+  const r = readQuick();
+  if (!r.ok) { updateQuickHint(); toast(r.error, 'error'); return; }
+  if (!depInfo || !depInfo.ffmpeg || !depInfo.ffmpeg.ok) await refreshStatus();
+  if (depInfo && depInfo.ffmpeg && !depInfo.ffmpeg.ok) { pillClick('ffmpeg', 'FFmpeg'); return; }
+  const mode = modeOverride || quickState.mode;
+  quickState.running = true; setDisabled('#qcClip', true);
+  resetProgress();
+  let job = null;
+  try {
+    const resp = await api('/api/quick-clip', { body: {
+      url: r.url, start: r.sStr, end: r.eStr, pre: +val('#preSlider', 12), post: +val('#postSlider', 15), mode,
+      title: val('#qcTitle'), client_channel: state.meta ? state.meta.channel : '',
+      settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit' } } });
+    job = await pollJob(resp.job_id);
+  } catch (e) {
+    quickState.running = false; setDisabled('#qcClip', false);
+    showAlert({ kind: 'error', title: 'Quick Clip failed', message: e.message });
+    return;
+  }
+  quickState.running = false; setDisabled('#qcClip', false);
+  if (job.status === 'done' && job.result && (job.result.clips || []).length) {
+    safe(() => {
+      const res = job.result, files = res.clips[0].files, meta = res.meta || {};
+      const q = { start: res.start, end: res.end, files, layout: res.layout, channel: meta.channel || '', title: meta.title || '' };
+      quickState.results.push(q);
+      renderQuickResults();
+      toast(`Quick Clip saved to exports/${res.folder}`, 'ok');
+      openModal({ id: 'quick', rank: 0, timestamp: hms(res.start), score: 0, quick: q, ui: { files } }, files.vertical ? 'vertical' : Object.keys(files)[0]);
+    }, 'quick result');
+  } else if (job.status === 'cancelled') {
+    toast('Quick Clip cancelled.');
+  } else {
+    const er = job.error || {};
+    showAlert({ kind: 'error', title: 'Quick Clip failed', message: er.message || 'Unknown error (see the console window).', hint: er.hint });
+  }
+}
+on('#qcUrl', 'input', updateQuickHint);
+on('#qcStart', 'input', updateQuickHint);
+on('#qcEnd', 'input', updateQuickHint);
+['#qcStart', '#qcEnd', '#qcUrl'].forEach(s => on(s, 'keydown', e => { if (e.key === 'Enter') runQuickClip(); }));
+on('#preSlider', 'input', updateQuickHint);
+on('#postSlider', 'input', updateQuickHint);
+on('#qcUseScan', 'click', () => { setVal('#qcUrl', val('#urlInput') || (state.meta ? state.meta.url : '')); updateQuickHint(); });
+on('#qcPreview', 'click', openQuickPreview);
+on('#qcClip', 'click', () => runQuickClip());
+$$('[data-qfmt]').forEach(b => b.addEventListener('click', () => {
+  quickState.mode = b.dataset.qfmt;
+  $$('[data-qfmt]').forEach(x => x.classList.toggle('on', x === b));
+}));
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-qact]') : null; if (!b) return;
+  const q = quickState.results[+b.dataset.qi]; if (!q) return;
+  const f = q.files[b.dataset.v]; if (!f) return;
+  if (b.dataset.qact === 'play') openModal({ id: 'quick', rank: 0, timestamp: hms(q.start), score: 0, quick: q, ui: { files: q.files } }, b.dataset.v);
+  else if (b.dataset.qact === 'open') openFolder(f.rel, 'open');
+  else openFolder(f.rel);
+});
 
 /* ====================== init ====================== */
 safe(loadCfg, 'loadCfg');

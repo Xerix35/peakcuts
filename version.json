@@ -1,9 +1,10 @@
 {
-  "version": "2026.12.12-5",
+  "version": "2026.12.19-1",
   "notes": [
-    "Max Clips to Find is now a box you can type into (1-200), with quick buttons for 10 / 25 / 50 / 100",
-    "If a stream has fewer distinct peaks than you asked for, PeakCuts tells you how many it found",
-    "Asking for more clips than a saved scan has re-scans automatically; Batch Export takes up to 200 clips"
+    "Every clip card now has its own 9:16 / 16:9 / Both buttons, plus 'Set all clips to' above the list - switch formats any time after a scan",
+    "Instant Preview can cut as 16:9 too (new 'Cut 16:9' button)",
+    "New Quick Clip panel: paste any Twitch VOD / YouTube link + a timestamp (or start and end), preview it, then Clip & Render - no scan needed",
+    "Quick Clip uses the streamer's saved preset for 9:16, or auto-detects the webcam"
   ],
   "files": [
     "app.py",

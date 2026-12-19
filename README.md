@@ -59,6 +59,20 @@ You can add the tools while the app is running; no restart is needed.
   safe area (clear of the right-side icons and bottom caption zone).
 - Export folders use the VOD's upload date when known, otherwise today's date.
 
+## Quick Clip (any link + timestamp)
+
+Under the scan controls: paste a Twitch VOD or YouTube link and type a timestamp. With no End, the clip runs from the
+Pre-Peak Buffer before to the Post-Peak Buffer after it; with an End you get exactly that range (up to 10 minutes).
+**Instant Preview** plays it with no download (nudge the times there), **Clip & Render** cuts just that part as
+9:16, raw 16:9 or both, saved as `quick_<start>-<end>_9x16.mp4` / `_raw.mp4` in the streamer's exports folder.
+The 9:16 layout uses that streamer's saved preset, else your current layout for the same streamer, else the
+webcam is auto-detected at that moment.
+
+## Formats per clip
+
+Each clip card has **9:16 / 16:9 / Both** buttons. Cards follow the global format until you pick one;
+**Set all clips to** above the list switches every clip at once. Batch Export renders each clip in its own format.
+
 ## Instant Preview (zero download)
 
 Every moment card has an **Instant Preview** button. It opens the Twitch (or YouTube) player in a modal, jumped to that

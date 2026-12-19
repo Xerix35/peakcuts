@@ -590,6 +590,10 @@ def save_scan_safely(scan):
 
 def record_clip(scan, moment, clip, mode, files):
     """Remember a finished clip (moment index/timestamp, mode, output paths) in the scan JSON."""
+    if scan.get("ephemeral"):                       # Quick Clip: nothing to save, just remember the files
+        moment.setdefault("clips", {}).update(files)
+        moment["clipped"] = True
+        return
     rec = {
         "moment_id": moment["id"], "moment_index": moment["rank"], "t": moment["t"],
         "timestamp": moment["timestamp"], "mode": mode,
@@ -1398,7 +1402,7 @@ def process_clips(job, scan, clips, settings):
                 files = {}
                 lo = 0.45
                 per = (0.98 - lo) / len(steps)
-                stem = f"{m['rank']:02d}_{fmt_file(m['t'])}_hype{m['score']}"
+                stem = m.get("file_stem") or f"{m['rank']:02d}_{fmt_file(m['t'])}_hype{m['score']}"
                 for k, step in enumerate(steps):
                     p0 = base + span * (lo + per * k)
                     p1 = base + span * (lo + per * (k + 1))
@@ -1444,6 +1448,62 @@ def process_clips(job, scan, clips, settings):
         raise UserError(failures[0]["message"] if failures else "Nothing was exported.", "export_failed")
     job["result"] = {"clips": results, "failures": failures, "folder": folder.relative_to(EXPORT_DIR).as_posix()}
     job_log(job, f"Done - {len(results)} clip(s) exported to exports/{job['result']['folder']}", "ok")
+
+
+QUICK_MAX_LEN = 600     # longest Quick Clip, seconds
+
+
+def quick_layout(job, meta, url, t_center, settings, client_channel):
+    """9:16 layout for a Quick Clip: the streamer's saved preset > the current layout if it's the same streamer >
+    webcam auto-detection at that moment > the current layout."""
+    title = settings["title"]
+    p = get_preset(meta["platform"], meta["channel"])
+    if p and p.get("cam"):
+        s = clean_settings({"split": p.get("split"), "cam": p["cam"], "game": p.get("game"),
+                            "cam_fit": p.get("cam_fit"), "title": title})
+        return s, f"{meta['channel']}'s saved preset", p.get("cam_mode")
+    if client_channel and str(client_channel).casefold() == str(meta["channel"]).casefold():
+        return settings, "your current layout (same streamer)", None
+    try:
+        job_progress(job, 3, "Detecting the webcam for the 9:16 layout", True)
+        job_log(job, f"No saved preset for {meta['channel']} - auto-detecting the webcam at {fmt_hms(t_center)}...")
+        res = detect_cam(url, max(0.0, t_center - 1.6), None, None)
+        s = clean_settings({"split": res["split"], "cam": res["cam"], "game": res["game"],
+                            "cam_fit": res.get("cam_fit"), "title": title})
+        return s, f"auto-detected {'Boxed Cam' if res['mode'] == 'boxed_cam' else 'Green-Screen Cam'}", res["mode"]
+    except UserError as exc:
+        job_log(job, f"Webcam auto-detect skipped ({exc.message}) - using your current layout.", "warn")
+        return settings, "your current layout", None
+
+
+def quick_clip_worker(job, p):
+    """Quick Clip: any link + timestamp -> cut (and render) just that part, no scan needed."""
+    platform, vid = detect_url(p["url"])
+    url = canonical_url(platform, vid)
+    job_progress(job, 1, "Fetching video info", True)
+    info = fetch_info(url)
+    meta = build_meta(platform, vid, info)
+    meta["export_folder"] = pick_export_folder(meta)
+    job["meta"] = meta
+    dur = meta["duration"]
+    start, end = p["start"], p["end"]
+    if start >= dur - 1:
+        raise UserError(f"{fmt_hms(p.get('typed', start))} is past the end of this video ({meta['duration_hms']}).", "bad_range")
+    end = min(end, dur)
+    job_log(job, f"{meta['title']} - {meta['channel']}: clipping {fmt_hms(start)} -> {fmt_hms(end)} "
+                 f"({int(round(end - start))}s)")
+    settings, layout, cam_mode = p["settings"], None, None
+    if p["mode"] in ("vertical", "both"):
+        settings, layout, cam_mode = quick_layout(job, meta, url, p["t"], p["settings"], p.get("client_channel"))
+        job_log(job, f"9:16 layout: {layout}", "ok")
+    moment = {"id": "q1", "rank": 0, "t": float(p["t"]), "timestamp": fmt_hms(p["t"]), "score": 0,
+              "file_stem": f"quick_{fmt_file(start)}-{fmt_file(end)}"}
+    scan = {"key": None, "meta": meta, "platform": platform, "moments": {"q1": moment}, "ephemeral": True, "clips": []}
+    clip = {"moment_id": "q1", "start": float(start), "end": float(end), "mode": p["mode"], "title": p["title"]}
+    process_clips(job, scan, [clip], settings)
+    job["result"].update({"meta": meta, "start": start, "end": end, "layout": layout, "cam_mode": cam_mode,
+                          "settings": {"split": settings["split"], "cam": settings["cam"], "game": settings["game"],
+                                       "cam_fit": settings.get("cam_fit")}})
 
 
 def cut_worker(job, scan_id, clips, settings):
@@ -2412,6 +2472,41 @@ def api_cancel(jid):
     job["cancel"] = True
     job_log(job, "Cancel requested - stopping at the next safe point...", "warn")
     return jsonify({"ok": True})
+
+
+@app.post("/api/quick-clip")
+def api_quick_clip():
+    data = json_body()
+    url = str(data.get("url") or "").strip()
+    platform, _vid = detect_url(url)
+    if not platform:
+        return jsonify({"ok": False, "error": "That doesn't look like a Twitch VOD (twitch.tv/videos/...) "
+                                              "or YouTube video link."}), 400
+    try:
+        start = parse_timestamp(data.get("start"), "Timestamp")
+        end = parse_timestamp(data.get("end"), "End")
+    except UserError as exc:
+        return jsonify({"ok": False, "error": exc.message}), 400
+    if start is None:
+        return jsonify({"ok": False, "error": "Enter the timestamp to clip (HH:MM:SS or MM:SS)."}), 400
+    if end is None:                                   # one timestamp: clip around it with the buffers
+        pre = clamp(to_float(data.get("pre"), 12), 0, 120)
+        post = clamp(to_float(data.get("post"), 15), 1, 300)
+        t_mid, s, e = start, max(0.0, start - pre), start + post
+    else:
+        if end <= start:
+            return jsonify({"ok": False, "error": "End must be later than the start timestamp."}), 400
+        t_mid, s, e = (start + end) / 2, start, end
+    if e - s > QUICK_MAX_LEN:
+        return jsonify({"ok": False, "error": f"A Quick Clip can be at most {QUICK_MAX_LEN // 60} minutes long."}), 400
+    mode = data.get("mode") if data.get("mode") in ("vertical", "raw", "both") else "vertical"
+    settings = clean_settings(data.get("settings"))
+    job = new_job("quick")
+    job["platform"] = platform
+    run_job(job, quick_clip_worker, {"url": url, "start": s, "end": e, "t": t_mid, "typed": start, "mode": mode,
+                                     "title": str(data.get("title") or "").strip()[:120], "settings": settings,
+                                     "client_channel": data.get("client_channel")})
+    return jsonify({"ok": True, "job_id": job["id"], "start": s, "end": e})
 
 
 @app.post("/api/detect-cam")
