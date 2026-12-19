@@ -1,10 +1,11 @@
 {
-  "version": "2026.12.19-1",
+  "version": "2026.12.19-2",
   "notes": [
-    "Every clip card now has its own 9:16 / 16:9 / Both buttons, plus 'Set all clips to' above the list - switch formats any time after a scan",
-    "Instant Preview can cut as 16:9 too (new 'Cut 16:9' button)",
-    "New Quick Clip panel: paste any Twitch VOD / YouTube link + a timestamp (or start and end), preview it, then Clip & Render - no scan needed",
-    "Quick Clip uses the streamer's saved preset for 9:16, or auto-detects the webcam"
+    "New 'My Clips' library at the bottom: every clip in exports/, searchable, with Preview / Edit / Open",
+    "Edit any exported clip: trim (with 'set to video position' buttons), switch 9:16 / 16:9 / Both, new layout or hook title",
+    "Edits re-render from footage already on your PC (no download); only times outside the clip download that part again",
+    "Edited clips are saved as new files; tick 'Replace' to move the old one to exports/_old (never deleted)",
+    "Clips made from now on keep their footage in cache/sources (oldest removed above 8 GB) so they stay editable"
   ],
   "files": [
     "app.py",

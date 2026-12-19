@@ -23,7 +23,9 @@ PeakCuts/
 └── cache/
     ├── scan_<platform>_<id>.json  <- saved scan per VOD (moments, timeline, clipped-clip records)
     ├── chat_<id>.json             <- cached Twitch chat logs (safe to delete)
-    └── detect/                    <- last frame used for webcam detection (safe to delete)
+    ├── detect/                    <- last frame used for webcam detection (safe to delete)
+    ├── sources/                   <- footage kept so clips can be edited without downloading (max 8 GB)
+    └── clips_index.json           <- how each exported clip was made (times, link, layout)
 ```
 
 ## Updating
@@ -67,6 +69,18 @@ Pre-Peak Buffer before to the Post-Peak Buffer after it; with an End you get exa
 9:16, raw 16:9 or both, saved as `quick_<start>-<end>_9x16.mp4` / `_raw.mp4` in the streamer's exports folder.
 The 9:16 layout uses that streamer's saved preset, else your current layout for the same streamer, else the
 webcam is auto-detected at that moment.
+
+## My Clips + editing exported clips
+
+**My Clips** (bottom of the page) lists every clip in `exports/`. **Edit** (also on clip cards, Quick Clip results
+and in the preview player) opens the editor: watch the clip, change Start / End (or press *here* to use the video
+position), switch **9:16 / 16:9 / Both**, use the clip's own layout or the one currently set on the page, and add
+a hook title. **Render edit** saves a new file; tick **Replace** to move the old file into `exports/_old/`.
+
+Edits re-render from footage already on your PC: clips keep their downloaded footage in `cache/sources/`
+(oldest files are removed above 8 GB), and a raw 16:9 copy works too. Times outside that footage download just
+that part again. Clips made before this version: 16:9 clips can be re-rendered into any format, 9:16-only clips
+can be trimmed (re-cut them once to change their format).
 
 ## Formats per clip
 

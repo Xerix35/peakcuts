@@ -294,6 +294,17 @@ tailwind.config = {
   <div id="empty" class="card p-8 text-center text-slate-400 hidden"></div>
 </section>
 
+<section id="librarySection" class="card p-4 space-y-3">
+  <div class="flex flex-wrap items-center gap-3">
+    <div class="font-bold text-lg flex items-center gap-2"><i data-lucide="library" class="w-5 h-5 text-violet2"></i>My Clips <span id="libCount" class="text-slate-500 text-sm font-medium"></span></div>
+    <span class="text-xs text-slate-500">Everything in exports/. Edit any clip: trim, switch 9:16 ↔ 16:9, new layout.</span>
+    <div class="flex-1"></div>
+    <input id="libSearch" class="field !w-56 !py-1.5" placeholder="Search clips / streamers…" autocomplete="off">
+    <button id="libRefresh" type="button" class="btn btn-ghost !py-1.5"><i data-lucide="refresh-cw" class="w-4 h-4"></i>Refresh</button>
+  </div>
+  <div id="libList" class="flex flex-col gap-1.5 max-h-[460px] overflow-y-auto pr-1"></div>
+</section>
+
 <footer class="text-center text-xs text-slate-600 py-6">PeakCuts runs 100% on your PC. Nothing is uploaded, nothing is capped.</footer>
 </main>
 
@@ -309,6 +320,7 @@ tailwind.config = {
     <div class="flex flex-wrap items-center gap-2 p-3 border-t border-edge">
       <span id="modalInfo" class="text-xs text-slate-400 flex-1 truncate"></span>
       <a id="modalDownload" class="btn btn-ghost" download><i data-lucide="download" class="w-4 h-4"></i>Download</a>
+      <button id="modalEdit" class="btn btn-ghost"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</button>
       <button id="modalFolder" class="btn btn-ghost"><i data-lucide="folder-open" class="w-4 h-4"></i>Show in folder</button>
     </div>
   </div>
@@ -345,6 +357,54 @@ tailwind.config = {
       <button id="streamCloseBtn" class="btn btn-ghost">Close</button>
     </div>
     <div id="streamNote" class="px-3 pb-3 -mt-1 text-xs text-slate-500">Streams straight from the platform player. Nothing is downloaded and nothing is saved to exports/.</div>
+  </div>
+</div>
+
+<!-- ===== CLIP EDITOR ===== -->
+<div id="editModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 p-4">
+  <div class="card w-full max-w-4xl max-h-[94vh] overflow-y-auto flex flex-col">
+    <div class="flex items-center gap-3 p-3 border-b border-edge">
+      <i data-lucide="pencil" class="w-4 h-4 text-violet-300 shrink-0"></i>
+      <div id="editTitle" class="font-bold truncate flex-1">Edit clip</div>
+      <button id="editClose" class="btn btn-ghost !p-2" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+    </div>
+    <div class="grid md:grid-cols-[1fr_1.1fr] gap-4 p-4">
+      <div class="bg-black rounded-lg flex items-center justify-center min-h-[240px]"><video id="editVideo" controls playsinline class="max-h-[60vh] max-w-full"></video></div>
+      <div class="space-y-3 text-sm">
+        <div id="editInfo" class="text-xs text-slate-400"></div>
+        <div class="rounded-lg border border-edge p-3 space-y-2">
+          <div class="flex items-center justify-between"><span class="font-semibold">Trim</span><span id="editLen" class="font-mono text-xs px-2 py-0.5 rounded-md bg-obsidian border border-edge">0s</span></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><div class="text-xs text-slate-400 mb-1" id="editStartLbl">Start</div>
+              <input id="editStart" class="field font-mono !py-1.5" autocomplete="off" spellcheck="false">
+              <div class="flex gap-1 mt-1"><button class="nudge" data-enudge="s" data-d="-1">−1s</button><button class="nudge" data-enudge="s" data-d="1">+1s</button><button class="nudge" data-eset="s" title="Set Start to where the video is now">⤓ here</button></div></div>
+            <div><div class="text-xs text-slate-400 mb-1" id="editEndLbl">End</div>
+              <input id="editEnd" class="field font-mono !py-1.5" autocomplete="off" spellcheck="false">
+              <div class="flex gap-1 mt-1"><button class="nudge" data-enudge="e" data-d="-1">−1s</button><button class="nudge" data-enudge="e" data-d="1">+1s</button><button class="nudge" data-eset="e" title="Set End to where the video is now">⤓ here</button></div></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-slate-400 text-xs w-14">Format</span>
+          <div id="editFmt" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+            <button data-efmt="vertical">9:16</button><button data-efmt="raw">16:9</button><button data-efmt="both">Both</button>
+          </div>
+        </div>
+        <div id="editLayoutRow" class="flex flex-wrap items-center gap-2">
+          <span class="text-slate-400 text-xs w-14">9:16 layout</span>
+          <div id="editLayout" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+            <button data-elay="clip" title="The crop this clip was made with (or the streamer's preset)">This clip's layout</button>
+            <button data-elay="current" title="The TOP / BOTTOM crop currently set on the main page">Current layout on page</button>
+          </div>
+        </div>
+        <input id="editHook" class="field" maxlength="120" placeholder="Hook title (optional, 9:16 only)">
+        <label class="flex items-center gap-2 text-xs text-slate-300"><input id="editReplace" type="checkbox" class="accent-violet-500"> Replace the old file (it's moved to exports/_old/, never deleted)</label>
+        <div id="editNote" class="text-xs min-h-[1rem]"></div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button id="editCancel" class="btn btn-ghost">Cancel</button>
+          <button id="editRender" class="btn btn-green"><i data-lucide="clapperboard" class="w-4 h-4"></i>Render edit</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -607,7 +667,7 @@ function bindControls() {
   on('#btnBatch', 'click', () => { const ids = state.moments.filter(m => m.ui.selected).map(m => m.id); if (ids.length) startCut(ids); });
   on('#savedScans', 'change', () => setDisabled('#btnLoadSaved', !val('#savedScans')));
   on('#btnLoadSaved', 'click', loadSavedScan);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeStreamModal(); closeModal(); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeEditor(); closeStreamModal(); closeModal(); } });
   on('#urlInput', 'change', () => autoLoadForUrl(val('#urlInput')));
 }
 async function openFolder(rel, action) {
@@ -892,6 +952,7 @@ function filesHtml(m) {
   return Object.keys(f).map(k => `<div class="flex items-center gap-1">
     <button class="btn btn-ghost !py-1 !text-xs" data-act="play" data-id="${m.id}" data-v="${k}" title="Preview ${esc(f[k].rel)}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>Preview ${VARIANT_LABEL[k] || k} · ${((f[k].size || 0) / 1048576).toFixed(1)} MB</button>
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="openfile" data-id="${m.id}" data-v="${k}" title="Open the file in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i>Open</button>
+    <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="editfile" data-id="${m.id}" data-v="${k}" title="Edit: trim, change format or layout"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit</button>
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="reveal" data-id="${m.id}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button></div>`).join('');
 }
 const FMT_BTN = { vertical: '9:16', raw: '16:9', both: 'Both' };
@@ -1013,6 +1074,7 @@ document.addEventListener('click', e => {
   else if (act === 'play') openModal(m, t.dataset.v);
   else if (act === 'openfile' && f) openFolder(f.rel, 'open');
   else if (act === 'reveal' && f) openFolder(f.rel);
+  else if (act === 'editfile' && f) openEditor(f.rel);
 });
 document.addEventListener('input', e => {
   const t = e.target && e.target.closest ? e.target.closest('[data-act]') : null; if (!t) return;
@@ -1071,6 +1133,7 @@ function applyCutResult(result, ids, preview) {
   safe(() => (result.failures || []).forEach(f => showAlert({ kind: 'error', title: 'A clip failed', message: f.message })), 'failures');
   safe(() => toast(`${(result.clips || []).length} clip(s) saved to exports/${result.folder}`, 'ok'), 'toast');
   safe(() => refreshSavedScans(state.key), 'refreshSavedScans');
+  safe(() => loadLibrary(), 'loadLibrary');
   safe(() => {
     if ((result.clips || []).some(c => c.files && c.files.vertical) && state.meta) {
       state.streamerPreset = { cam: { ...cfg.cam }, game: { ...cfg.game }, split: cfg.split / 100, cam_mode: cfg.camMode || null,
@@ -1093,7 +1156,7 @@ function openModal(m, variant) {
   const f = files[variant], modal = el('#modal'), v = el('#modalVideo');
   if (!modal || !v) return;
   modalCtx = { m, variant };
-  txt('#modalTitle', m.quick ? `Quick Clip · ${hms(m.quick.start)} → ${hms(m.quick.end)}` : `#${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
+  txt('#modalTitle', m.libName ? m.libName : m.id === 'edit' ? `Edited clip · ${hms(m.quick.start)} → ${hms(m.quick.end)}` : m.quick ? `Quick Clip · ${hms(m.quick.start)} → ${hms(m.quick.end)}` : `#${m.rank} · ${m.timestamp} · hype ${m.score}/100`);
   txt('#modalInfo', `exports/${f.rel}`);
   v.src = f.url; try { v.load(); const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {}
   const dl = el('#modalDownload'); if (dl) { dl.href = f.url; dl.setAttribute('download', f.rel.split('/').pop()); }
@@ -1393,6 +1456,7 @@ function quickResultHtml(q, i) {
     <div class="flex-1"></div>
     ${Object.keys(f).map(k => `<button class="btn btn-ghost !py-1 !text-xs" data-qact="play" data-qi="${i}" data-v="${k}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>${k === 'vertical' ? '9:16' : '16:9'} · ${((f[k].size || 0) / 1048576).toFixed(1)} MB</button>
       <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-qact="open" data-qi="${i}" data-v="${k}" title="Open in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-qact="edit" data-qi="${i}" data-v="${k}" title="Edit this clip"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
       <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-qact="reveal" data-qi="${i}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>`).join('')}
   </div>`;
 }
@@ -1428,6 +1492,7 @@ async function runQuickClip(modeOverride) {
       const q = { start: res.start, end: res.end, files, layout: res.layout, channel: meta.channel || '', title: meta.title || '' };
       quickState.results.push(q);
       renderQuickResults();
+      loadLibrary();
       toast(`Quick Clip saved to exports/${res.folder}`, 'ok');
       openModal({ id: 'quick', rank: 0, timestamp: hms(res.start), score: 0, quick: q, ui: { files } }, files.vertical ? 'vertical' : Object.keys(files)[0]);
     }, 'quick result');
@@ -1457,7 +1522,183 @@ document.addEventListener('click', e => {
   const f = q.files[b.dataset.v]; if (!f) return;
   if (b.dataset.qact === 'play') openModal({ id: 'quick', rank: 0, timestamp: hms(q.start), score: 0, quick: q, ui: { files: q.files } }, b.dataset.v);
   else if (b.dataset.qact === 'open') openFolder(f.rel, 'open');
+  else if (b.dataset.qact === 'edit') openEditor(f.rel);
   else openFolder(f.rel);
+});
+
+/* ====================== My Clips library ====================== */
+const lib = { clips: [], filter: '' };
+async function loadLibrary() {
+  try {
+    const r = await api('/api/clips');
+    lib.clips = r.clips || [];
+    renderLibrary();
+  } catch (e) { console.warn('[PeakCuts] library', e); }
+}
+function fmtDate(ts) { try { return new Date(ts * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+function renderLibrary() {
+  const q = lib.filter.trim().toLowerCase();
+  const list = lib.clips.filter(c => !q || `${c.rel} ${c.channel} ${c.title}`.toLowerCase().includes(q));
+  txt('#libCount', lib.clips.length ? `(${list.length}${q ? ' of ' + lib.clips.length : ''})` : '');
+  const box = el('#libList'); if (!box) return;
+  if (!lib.clips.length) { box.innerHTML = '<div class="text-sm text-slate-500 p-3">No clips yet. Cut one from a scan or with Quick Clip.</div>'; return; }
+  box.innerHTML = list.slice(0, 300).map(c => {
+    const name = c.rel.split('/').pop();
+    const len = c.length != null ? Math.round(c.length) + 's' : '';
+    const times = c.start != null ? `${hms(c.start)} → ${hms(c.end)}` : '';
+    return `<div class="rounded-lg border border-edge bg-obsidian/50 px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
+      <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${c.variant === 'vertical' ? 'glow-violet' : 'glow-amber'}">${c.variant === 'vertical' ? '9:16' : '16:9'}</span>
+      <span class="font-mono text-xs truncate max-w-[300px]" title="${esc(c.rel)}">${esc(name)}</span>
+      <span class="text-xs text-slate-400 truncate max-w-[160px]">${esc(c.channel)}</span>
+      ${times ? `<span class="font-mono text-[11px] text-emerald-300">${times}</span>` : ''}
+      ${len ? `<span class="text-[11px] text-slate-400">${len}</span>` : ''}
+      <span class="text-[11px] text-slate-500">${((c.size || 0) / 1048576).toFixed(1)} MB · ${fmtDate(c.mtime)}</span>
+      <div class="flex-1"></div>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-lact="play" data-rel="${esc(c.rel)}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>Preview</button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-lact="edit" data-rel="${esc(c.rel)}"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit</button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-lact="open" data-rel="${esc(c.rel)}" title="Open in your video player"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-lact="reveal" data-rel="${esc(c.rel)}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>
+    </div>`;
+  }).join('') + (list.length > 300 ? `<div class="text-xs text-slate-500 p-2">Showing the newest 300 - search to find older clips.</div>` : '');
+  icons();
+}
+function libPseudoMoment(c) {
+  return { id: 'lib', rank: 0, timestamp: '', score: 0, quick: { start: c.start ?? 0, end: c.end ?? 0 }, libName: c.rel.split('/').pop(),
+    ui: { files: { [c.variant]: { url: c.url, rel: c.rel, size: c.size } } } };
+}
+on('#libRefresh', 'click', loadLibrary);
+on('#libSearch', 'input', e => { lib.filter = e.target.value; renderLibrary(); });
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-lact]') : null; if (!b) return;
+  const c = lib.clips.find(x => x.rel === b.dataset.rel); if (!c) return;
+  if (b.dataset.lact === 'play') openModal(libPseudoMoment(c), c.variant);
+  else if (b.dataset.lact === 'edit') openEditor(c.rel);
+  else if (b.dataset.lact === 'open') openFolder(c.rel, 'open');
+  else openFolder(c.rel);
+});
+
+/* ====================== clip editor ====================== */
+let editCtx = null;
+async function openEditor(rel) {
+  if (!rel) return;
+  let info;
+  try { info = (await api('/api/clips/info?rel=' + encodeURIComponent(rel))).info; }
+  catch (e) { showAlert({ kind: 'error', title: 'Can\'t edit this clip', message: e.message }); return; }
+  closeModal(); closeStreamModal();
+  const known = !!info.known_times;
+  const fullFrame = known || info.variant === 'raw';
+  editCtx = { rel, info, known, fullFrame, mode: info.variant === 'raw' ? 'raw' : 'vertical', layout: info.has_settings ? 'clip' : 'current', running: false,
+    base: known ? info.start : 0 };
+  const name = rel.split('/').pop();
+  txt('#editTitle', `Edit · ${name}`);
+  setHtml('#editInfo', `${esc(info.channel || '')}${info.title ? ' · ' + esc(info.title) : ''}${info.vod_url ? ` · <a class="underline text-violet-300" target="_blank" rel="noopener" href="${esc(info.vod_url)}">video link</a>` : ''}`
+    + (known ? '' : '<br><span class="text-amber-300">This clip was made before PeakCuts remembered clip times, so times are inside this file.</span>'));
+  txt('#editStartLbl', known ? 'Start (VOD time)' : 'Start (in this file)');
+  txt('#editEndLbl', known ? 'End (VOD time)' : 'End (in this file)');
+  setVal('#editStart', hms(known ? info.start : 0));
+  setVal('#editEnd', hms(known ? info.end : (info.file_length || 0)));
+  setVal('#editHook', info.hook_title || '');
+  const rp = el('#editReplace'); if (rp) rp.checked = false;
+  $$('[data-efmt]').forEach(b => { b.disabled = !fullFrame && b.dataset.efmt !== 'vertical'; b.title = b.disabled ? 'No full-frame footage for this old 9:16 clip: it can only be trimmed' : ''; });
+  const v = el('#editVideo'); if (v) { v.src = `/exports/${rel.split('/').map(encodeURIComponent).join('/')}?v=${Date.now()}`; try { v.load(); } catch (e) {} }
+  syncEditor();
+  const m = el('#editModal'); if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+  icons();
+}
+function readEditTimes() {
+  const a = parseTs(val('#editStart')), b = parseTs(val('#editEnd'));
+  if (!a.ok || a.sec == null) return { ok: false, error: 'Start: ' + (a.error || 'enter a time') };
+  if (!b.ok || b.sec == null) return { ok: false, error: 'End: ' + (b.error || 'enter a time') };
+  if (b.sec - a.sec < 1) return { ok: false, error: 'End must be at least 1 second after Start.' };
+  return { ok: true, s: a.sec, e: b.sec };
+}
+function syncEditor() {
+  if (!editCtx) return;
+  $$('[data-efmt]').forEach(b => b.classList.toggle('on', b.dataset.efmt === editCtx.mode));
+  $$('[data-elay]').forEach(b => b.classList.toggle('on', b.dataset.elay === editCtx.layout));
+  const lay = el('#editLayoutRow'); if (lay) lay.style.display = (editCtx.mode === 'raw' || !editCtx.fullFrame) ? 'none' : 'flex';
+  const r = readEditTimes(), note = el('#editNote'); if (!note) return;
+  if (!r.ok) { txt('#editLen', '–'); note.className = 'text-xs min-h-[1rem] text-red-400'; note.textContent = r.error; return; }
+  txt('#editLen', Math.round(r.e - r.s) + 's');
+  const i = editCtx.info;
+  let msg, cls_ = 'text-emerald-300';
+  if (!editCtx.known) {
+    msg = editCtx.fullFrame ? 'Re-renders from this 16:9 file on your PC - no download.' : 'Trims this 9:16 clip as it is - no download.';
+    if (i.file_length && r.e > i.file_length + 0.5) { msg = `End is past the end of this file (${hms(i.file_length)}).`; cls_ = 'text-red-400'; }
+  } else if (i.local_source && r.s >= i.start - 0.25 && r.e <= i.end + 0.25) {
+    msg = 'Uses the footage already on your PC - no download.';
+  } else if (i.vod_url) {
+    msg = 'The new times go outside this clip: PeakCuts downloads just that part again.'; cls_ = 'text-amber-300';
+  } else {
+    msg = 'The new times go outside this clip and the video link is unknown - keep them inside the clip.'; cls_ = 'text-red-400';
+  }
+  note.className = 'text-xs min-h-[1rem] ' + cls_; note.textContent = msg;
+}
+function closeEditor() {
+  const v = el('#editVideo'); if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} }
+  const m = el('#editModal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+  if (editCtx && !editCtx.running) editCtx = null;
+}
+async function renderEdit() {
+  if (!editCtx || editCtx.running) return;
+  const r = readEditTimes();
+  if (!r.ok) { toast(r.error, 'error'); return; }
+  if (!depInfo || !depInfo.ffmpeg || !depInfo.ffmpeg.ok) await refreshStatus();
+  if (depInfo && depInfo.ffmpeg && !depInfo.ffmpeg.ok) { pillClick('ffmpeg', 'FFmpeg'); return; }
+  const ctx = editCtx;
+  ctx.running = true; setDisabled('#editRender', true);
+  const body = { rel: ctx.rel, start: hms(r.s), end: hms(r.e), mode: ctx.mode, layout: ctx.layout, relative: !ctx.known,
+    title: val('#editHook'), replace: isChecked('#editReplace'),
+    settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: '', cam_fit: cfg.camFit || 'fit' } };
+  closeEditor();
+  resetProgress();
+  let job = null;
+  try { job = await pollJob((await api('/api/clips/edit', { body })).job_id); }
+  catch (e) { ctx.running = false; setDisabled('#editRender', false); showAlert({ kind: 'error', title: 'Edit failed', message: e.message }); return; }
+  ctx.running = false; setDisabled('#editRender', false);
+  if (editCtx === ctx) editCtx = null;
+  if (job.status === 'done' && job.result) {
+    safe(() => {
+      const files = job.result.files || {};
+      for (const m of state.moments) {                    // keep moment cards in sync
+        const own = m.ui.files && Object.values(m.ui.files).some(f => f.rel === ctx.rel);
+        if (own) { m.ui.files = { ...m.ui.files, ...files }; if (job.result.moved) for (const k of Object.keys(m.ui.files)) if (m.ui.files[k].rel === ctx.rel) delete m.ui.files[k]; updateClippedUi(m); }
+      }
+      for (const q of quickState.results) {
+        if (Object.values(q.files).some(f => f.rel === ctx.rel)) { q.files = { ...q.files, ...files }; }
+      }
+      renderQuickResults();
+      loadLibrary();
+      toast(`Edited clip saved${job.result.moved ? ' (old file moved to exports/_old)' : ''}`, 'ok');
+      const k = files.vertical ? 'vertical' : Object.keys(files)[0];
+      if (k) openModal({ id: 'edit', rank: 0, timestamp: '', score: 0, quick: { start: job.result.start, end: job.result.end }, ui: { files } }, k);
+    }, 'edit result');
+  } else if (job.status === 'cancelled') toast('Edit cancelled.');
+  else { const er = job.error || {}; showAlert({ kind: 'error', title: 'Edit failed', message: er.message || 'Unknown error (see the console window).', hint: er.hint }); }
+}
+on('#editClose', 'click', closeEditor);
+on('#editCancel', 'click', closeEditor);
+on('#editModal', 'click', e => { if (e.target && e.target.id === 'editModal') closeEditor(); });
+on('#editRender', 'click', renderEdit);
+on('#editStart', 'input', syncEditor);
+on('#editEnd', 'input', syncEditor);
+$$('[data-efmt]').forEach(b => b.addEventListener('click', () => { if (editCtx && !b.disabled) { editCtx.mode = b.dataset.efmt; syncEditor(); } }));
+$$('[data-elay]').forEach(b => b.addEventListener('click', () => { if (editCtx) { editCtx.layout = b.dataset.elay; syncEditor(); } }));
+$$('[data-enudge]').forEach(b => b.addEventListener('click', () => {
+  if (!editCtx) return;
+  const id = b.dataset.enudge === 's' ? '#editStart' : '#editEnd', p = parseTs(val(id));
+  if (p.ok && p.sec != null) { setVal(id, hms(Math.max(0, p.sec + +b.dataset.d))); syncEditor(); }
+}));
+$$('[data-eset]').forEach(b => b.addEventListener('click', () => {
+  if (!editCtx) return;
+  const v = el('#editVideo'); if (!v) return;
+  const t = editCtx.base + (v.currentTime || 0);          // file time -> VOD time
+  setVal(b.dataset.eset === 's' ? '#editStart' : '#editEnd', hms(t)); syncEditor();
+}));
+on('#modalEdit', 'click', () => {
+  if (!modalCtx) return;
+  const f = modalCtx.m.ui.files && modalCtx.m.ui.files[modalCtx.variant];
+  if (f) openEditor(f.rel);
 });
 
 /* ====================== init ====================== */
@@ -1470,6 +1711,7 @@ safe(updateRangeHint, 'updateRangeHint');
 refreshStatus();
 refreshSavedScans();
 autoLoadForUrl(val('#urlInput'));      // page refresh: bring back the last scan of this VOD
+loadLibrary();
 setInterval(refreshStatus, 30000);
 icons();
 </script>

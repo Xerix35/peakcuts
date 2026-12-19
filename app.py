@@ -1368,6 +1368,330 @@ def run_ffmpeg(job, args, duration, p0, p1, stage, cwd):
                         hint="The full FFmpeg command and stderr are printed in the console window.")
 
 
+def render_outputs(job, src, ss, dur, mode, folder, stem, settings, title, work, base, span, label, as_is=False):
+    """Encode one clip from a source file into the requested format(s). ss = start offset inside the source
+    (None = whole source). Returns {variant: file_info}. Never overwrites: a taken name gets _v2, _v3..."""
+    steps = (["vertical"] if mode in ("vertical", "both") else []) + (["raw"] if mode in ("raw", "both") else [])
+    seek = ["-ss", f"{ss:.3f}", "-t", f"{dur:.3f}"] if ss is not None else []
+    files = {}
+    lo = 0.45
+    per = (0.98 - lo) / len(steps)
+    for k, step in enumerate(steps):
+        p0 = base + span * (lo + per * k)
+        p1 = base + span * (lo + per * (k + 1))
+        if step == "vertical" and as_is:                 # already 9:16: trim only, keep the picture as it is
+            out = unique_path(folder / "shorts_9x16" / f"{stem}_9x16.mp4")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            args = seek + ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
+                           "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
+                           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+            job_log(job, f"Trimming the 9:16 clip for {label}...")
+            run_ffmpeg(job, args, dur, p0, p1, f"Trimming 9:16 - {label}", work)
+        elif step == "vertical":
+            out = folder / "shorts_9x16" / f"{stem}_9x16.mp4"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out = unique_path(out)
+            graph = build_vertical_graph(settings, title or settings["title"], work)
+            args = seek + ["-i", str(src), "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?",
+                           "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-profile:v", "high",
+                           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+            job_log(job, f"Rendering 9:16 split-screen for {label}...")
+            run_ffmpeg(job, args, dur, p0, p1, f"Rendering 9:16 - {label}", work)
+        else:
+            out = folder / "raw" / f"{stem}_raw.mp4"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out = unique_path(out)
+            args = seek + ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
+                           "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
+                           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+            job_log(job, f"Encoding raw 16:9 clip for {label}...")
+            run_ffmpeg(job, args, dur, p0, p1, f"Encoding raw - {label}", work)
+        files[step] = file_info(out)
+        job_log(job, f"Saved {out.name}", "ok")
+    return files
+
+
+# --------------------------------------------------------------------------
+# Clip library + editor (re-render exported clips: trim, format, layout)
+# --------------------------------------------------------------------------
+def sources_dir():                           # downloaded footage kept for re-edits (size-capped)
+    return CACHE_DIR / "sources"
+CLIPS_INDEX_NAME = "clips_index.json"        # cache/clips_index.json: how every exported file was made
+SOURCES_MAX_BYTES = 8 * 1024 ** 3
+INDEX_LOCK = threading.Lock()
+OLD_DIR_NAME = "_old"                        # exports/_old/ holds files replaced by an edit
+VARIANT_OF_DIR = {"shorts_9x16": "vertical", "raw": "raw"}
+QUICK_NAME_RE = re.compile(r"^quick_(\d{2})h(\d{2})m(\d{2})s-(\d{2})h(\d{2})m(\d{2})s_(9x16|raw)(?:_v\d+)?\.mp4$", re.I)
+
+
+def clips_index_path():
+    return CACHE_DIR / CLIPS_INDEX_NAME
+
+
+def read_clip_index():
+    p = clips_index_path()
+    if not p.is_file():
+        return {}
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except Exception as exc:
+        log_exception("LIBRARY", exc, "clips index unreadable: ")
+        return {}
+
+
+def index_clips(entries):
+    """entries: {rel: info}. Merged into the index (atomic write)."""
+    if not entries:
+        return
+    with INDEX_LOCK:
+        d = read_clip_index()
+        d.update(entries)
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = clips_index_path().with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(d, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, clips_index_path())
+
+
+def prune_sources():
+    try:
+        files = sorted((p for p in sources_dir().glob("*") if p.is_file()), key=lambda p: p.stat().st_mtime)
+        total = sum(p.stat().st_size for p in files)
+        while files and total > SOURCES_MAX_BYTES:
+            p = files.pop(0)
+            total -= p.stat().st_size
+            p.unlink(missing_ok=True)
+    except Exception as exc:
+        log_exception("LIBRARY", exc, "pruning cache/sources failed: ")
+
+
+def keep_source(seg, platform, vid, start, end):
+    """Move the downloaded section into cache/sources so the clip can be re-edited without downloading again."""
+    try:
+        sources_dir().mkdir(parents=True, exist_ok=True)
+        seg = Path(seg)
+        dest = sources_dir() / f"{platform}_{vid}_{int(round(start * 10))}-{int(round(end * 10))}{seg.suffix or '.mp4'}"
+        if not dest.exists():
+            shutil.move(str(seg), str(dest))
+        prune_sources()
+        return dest.relative_to(CACHE_DIR).as_posix() if dest.exists() else None
+    except Exception as exc:
+        log_exception("LIBRARY", exc, "could not keep the source footage: ")
+        return None
+
+
+def media_duration(path):
+    """Duration in seconds via 'ffmpeg -i' (ffprobe isn't always there on Windows)."""
+    ff = find_ffmpeg()
+    if not ff:
+        return None
+    try:
+        r = subprocess.run([ff, "-hide_banner", "-i", str(path)], capture_output=True, text=True, timeout=20,
+                           creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+        m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr or "")
+        return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+    except Exception:
+        return None
+
+
+def variant_of(rel):
+    parts = rel.split("/")
+    v = VARIANT_OF_DIR.get(parts[-2]) if len(parts) >= 2 else None
+    if v:
+        return v
+    return "vertical" if rel.lower().endswith("_9x16.mp4") or "_9x16_v" in rel.lower() else "raw"
+
+
+def legacy_clip_info(rel):
+    """Clips made before the index existed: look them up in saved scans, or read times from a Quick Clip name."""
+    name = rel.split("/")[-1]
+    m = QUICK_NAME_RE.match(name)
+    if m:
+        g = [int(x) for x in m.groups()[:6]]
+        return {"start": g[0] * 3600 + g[1] * 60 + g[2], "end": g[3] * 3600 + g[4] * 60 + g[5]}
+    if SCANS_DIR.is_dir():
+        for f in SCANS_DIR.glob("scan_*.json"):
+            try:
+                with open(f, "r", encoding="utf-8") as fh:
+                    d = json.load(fh)
+            except Exception:
+                continue
+            for rec in d.get("clips") or []:
+                for fi in (rec.get("files") or {}).values():
+                    if fi.get("rel") == rel:
+                        meta = d.get("meta") or {}
+                        return {"start": rec.get("start"), "end": rec.get("end"), "url": meta.get("url"),
+                                "platform": meta.get("platform"), "video_id": meta.get("video_id"),
+                                "channel": meta.get("channel"), "title": meta.get("title"), "scan_key": d.get("key")}
+    return {}
+
+
+def clip_info(rel, index=None):
+    index = read_clip_index() if index is None else index
+    info = dict(index.get(rel) or {})
+    if not info.get("start") and info.get("start") != 0:
+        for k, v in legacy_clip_info(rel).items():
+            info.setdefault(k, v)
+    info["rel"] = rel
+    info["variant"] = variant_of(rel)
+    return info
+
+
+def find_local_source(info, start, end, index):
+    """A file on disk that covers [start, end] of the VOD: kept source footage, or a raw 16:9 export of it."""
+    tol = 0.25
+    cands = []
+    if info.get("source"):
+        cands.append((CACHE_DIR / info["source"], info.get("src_start", info.get("start")), info.get("src_end", info.get("end"))))
+    vid = info.get("video_id")
+    for rel, e in index.items():                    # any kept source / raw export of the same VOD covering it
+        if vid and e.get("video_id") == vid and e.get("start") is not None:
+            if e.get("source"):
+                cands.append((CACHE_DIR / e["source"], e.get("src_start", e["start"]), e.get("src_end", e["end"])))
+            if e.get("variant") == "raw":
+                cands.append((EXPORT_DIR / rel, e["start"], e["end"]))
+    if info.get("variant") == "raw" and info.get("start") is not None:
+        cands.append((EXPORT_DIR / info["rel"], info["start"], info["end"]))
+    for path, s0, e0 in cands:
+        if s0 is None or e0 is None or not path.is_file():
+            continue
+        if s0 - tol <= start and end <= e0 + tol:
+            return path, max(0.0, start - s0)
+    return None, None
+
+
+def list_library():
+    index = read_clip_index()
+    out = []
+    if not EXPORT_DIR.is_dir():
+        return out
+    for p in EXPORT_DIR.rglob("*.mp4"):
+        try:
+            rel = p.relative_to(EXPORT_DIR).as_posix()
+        except ValueError:
+            continue
+        if rel.split("/")[0] == OLD_DIR_NAME:
+            continue
+        info = clip_info(rel, index)
+        st = p.stat()
+        start, end = info.get("start"), info.get("end")
+        local_raw = info["variant"] == "raw"
+        has_src = bool(info.get("source")) and (CACHE_DIR / info["source"]).is_file()
+        out.append({
+            "rel": rel, "url": "/exports/" + quote(rel) + f"?v={int(st.st_mtime)}", "size": st.st_size,
+            "mtime": st.st_mtime, "variant": info["variant"], "folder": rel.split("/")[0],
+            "channel": info.get("channel") or rel.split("/")[0].rsplit("_", 1)[0].replace("_", " "),
+            "title": info.get("title") or "", "start": start, "end": end,
+            "length": round(end - start, 1) if (start is not None and end is not None) else None,
+            "vod_url": info.get("url"), "mode_made": info.get("mode"),
+            "editable_without_download": has_src or local_raw,
+            "can_download": bool(info.get("url")) and start is not None,
+        })
+    out.sort(key=lambda c: c["mtime"], reverse=True)
+    return out
+
+
+def edit_clip_worker(job, p):
+    """Re-render an exported clip: new trim, format and/or layout. Uses kept footage or a raw 16:9 copy when they
+    cover the new times (no download), otherwise downloads only that part again."""
+    rel = p["rel"]
+    index = read_clip_index()
+    info = clip_info(rel, index)
+    orig = EXPORT_DIR / rel
+    folder = EXPORT_DIR / rel.split("/")[0]
+    name = rel.split("/")[-1]
+    stem = re.sub(r"_(9x16|raw)(?:_v\d+)?\.mp4$", "", name, flags=re.I)
+    known = info.get("start") is not None and info.get("end") is not None
+    work = Path(tempfile.mkdtemp(prefix="edit_", dir=str(CACHE_DIR)))
+    try:
+        job_progress(job, 2, "Finding the footage", True)
+        as_is = False
+        if p["relative"] or not known:
+            # times are inside this file (no VOD times known): only a raw 16:9 file has the full frame
+            length = media_duration(orig) or 0
+            s, e = clamp(p["start"], 0, max(0, length - 1)), clamp(p["end"], 0, length or p["end"])
+            if e - s < 1:
+                raise UserError("The edited clip must be at least 1 second long.", "bad_range")
+            as_is = info["variant"] != "raw"
+            if as_is and p["mode"] != "vertical":
+                raise UserError("This 9:16 clip has no saved full-frame footage and PeakCuts doesn't know which VOD "
+                                "it came from, so it can only be trimmed (kept as 9:16), not turned into 16:9.", "no_source",
+                                hint="Re-cut it from its moment card or with Quick Clip, then every format works.")
+            src, ss, abs_s, abs_e = orig, s, None, None
+            job_log(job, f"Re-rendering {name} from {fmt_hms(s)} to {fmt_hms(e)} of the file itself (no download).")
+        else:
+            s, e = p["start"], p["end"]
+            if e - s < 1:
+                raise UserError("The edited clip must be at least 1 second long.", "bad_range")
+            if e - s > QUICK_MAX_LEN:
+                raise UserError(f"An edited clip can be at most {QUICK_MAX_LEN // 60} minutes long.", "bad_range")
+            src, ss = find_local_source(info, s, e, index)
+            abs_s, abs_e = s, e
+            if src is not None:
+                job_log(job, f"Using footage already on your PC ({src.name}) - no download needed.", "ok")
+            else:
+                if not info.get("url"):
+                    raise UserError("The new times go outside the footage on your PC and PeakCuts doesn't know the "
+                                    "video link to download more.", "no_source",
+                                    hint="Keep the trim inside the original clip, or re-cut it with Quick Clip.")
+                job_log(job, f"Downloading just {fmt_hms(s)} -> {fmt_hms(e)} again from {info['url']}")
+                job_progress(job, 5, "Downloading section", True)
+                seg = download_segment(job, {"meta": {"url": info["url"]}}, s, e, work)
+                src, ss = Path(seg), None
+                kept = keep_source(seg, info.get("platform"), info.get("video_id"), s, e)   # next edit: no download
+                if kept:
+                    src = CACHE_DIR / kept
+                    info.update({"source": kept, "src_start": s, "src_end": e})
+        settings = p["settings"]
+        layout = "your current layout"
+        if p["layout"] == "clip" and info.get("settings"):
+            settings = clean_settings({**info["settings"], "title": settings["title"]})
+            layout = "the layout this clip was made with"
+        elif p["layout"] == "clip" and info.get("channel"):
+            pr = get_preset(info.get("platform"), info["channel"])
+            if pr and pr.get("cam"):
+                settings = clean_settings({"split": pr.get("split"), "cam": pr["cam"], "game": pr.get("game"),
+                                           "cam_fit": pr.get("cam_fit"), "title": settings["title"]})
+                layout = f"{info['channel']}'s saved preset"
+        if p["mode"] in ("vertical", "both"):
+            job_log(job, f"9:16 layout: {layout}")
+        check_cancel(job)
+        job_progress(job, 40, "Encoding", False)
+        title = p["title"] if p["title"] is not None else (info.get("hook_title") or "")
+        if abs_s is not None and stem.lower().startswith("quick_"):     # Quick Clip names carry their times
+            stem = f"quick_{fmt_file(abs_s)}-{fmt_file(abs_e)}"
+        with RENDER_LOCK:
+            files = render_outputs(job, src, ss, e - s, p["mode"], folder, stem, settings, title, work,
+                                   0.0, 100.0, f"edit of {name}", as_is=as_is)
+        moved = None
+        if p["replace"]:
+            dest = unique_path(EXPORT_DIR / OLD_DIR_NAME / rel)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(orig), str(dest))
+            moved = dest.relative_to(EXPORT_DIR).as_posix()
+            job_log(job, f"Old file moved to exports/{moved}", "ok")
+        new_entries = {}
+        for v, f in files.items():
+            new_entries[f["rel"]] = {**{k: info.get(k) for k in ("url", "platform", "video_id", "channel", "title",
+                                                                  "scan_key", "moment_id", "source", "src_start",
+                                                                  "src_end")},
+                                     "start": abs_s, "end": abs_e, "variant": v, "mode": p["mode"],
+                                     "settings": {"split": settings["split"], "cam": settings["cam"],
+                                                  "game": settings["game"], "cam_fit": settings.get("cam_fit")},
+                                     "hook_title": title, "edited_from": rel,
+                                     "created": datetime.now().isoformat(timespec="seconds")}
+            if abs_s is None:                     # times unknown: remember it was trimmed from this file
+                new_entries[f["rel"]]["note"] = f"trimmed {fmt_hms(s)}-{fmt_hms(e)} of {name}"
+        index_clips(new_entries)
+        job["result"] = {"files": files, "moved": moved, "layout": layout if p["mode"] != "raw" else None,
+                         "start": s, "end": e, "folder": folder.relative_to(EXPORT_DIR).as_posix()}
+        job_log(job, f"Done - edited clip saved ({', '.join(f['rel'] for f in files.values())})", "ok")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def process_clips(job, scan, clips, settings):
     ff = find_ffmpeg()
     if not ff:
@@ -1397,37 +1721,23 @@ def process_clips(job, scan, clips, settings):
                 check_cancel(job)
                 job_progress(job, base + span * 0.45, f"Encoding - {label}", False)
                 mode = clip["mode"]
-                steps = (["vertical"] if mode in ("vertical", "both") else []) + \
-                        (["raw"] if mode in ("raw", "both") else [])
-                files = {}
-                lo = 0.45
-                per = (0.98 - lo) / len(steps)
                 stem = m.get("file_stem") or f"{m['rank']:02d}_{fmt_file(m['t'])}_hype{m['score']}"
-                for k, step in enumerate(steps):
-                    p0 = base + span * (lo + per * k)
-                    p1 = base + span * (lo + per * (k + 1))
-                    if step == "vertical":
-                        out = folder / "shorts_9x16" / f"{stem}_9x16.mp4"
-                        out.parent.mkdir(parents=True, exist_ok=True)
-                        out = unique_path(out)          # never overwrite an existing clip
-                        graph = build_vertical_graph(settings, clip["title"] or settings["title"], work)
-                        args = ["-i", seg, "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?",
-                                "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-profile:v", "high",
-                                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-                                "-movflags", "+faststart", str(out)]
-                        job_log(job, f"Rendering 9:16 split-screen for {label}...")
-                        run_ffmpeg(job, args, dur, p0, p1, f"Rendering 9:16 - {label}", work)
-                    else:
-                        out = folder / "raw" / f"{stem}_raw.mp4"
-                        out.parent.mkdir(parents=True, exist_ok=True)
-                        out = unique_path(out)          # never overwrite an existing clip
-                        args = ["-i", seg, "-map", "0:v:0", "-map", "0:a:0?",
-                                "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
-                                "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
-                        job_log(job, f"Encoding raw 16:9 clip for {label}...")
-                        run_ffmpeg(job, args, dur, p0, p1, f"Encoding raw - {label}", work)
-                    files[step] = file_info(out)
-                    job_log(job, f"Saved {out.name}", "ok")
+                title = clip["title"] or settings["title"]
+                files = render_outputs(job, seg, None, dur, mode, folder, stem, settings, title, work, base, span, label)
+                # keep the footage + remember how each file was made, so it can be edited later without downloading
+                src_rel = keep_source(seg, meta.get("platform"), meta.get("video_id"), clip["start"], clip["end"])
+                made = {"url": meta.get("url"), "platform": meta.get("platform"), "video_id": meta.get("video_id"),
+                        "channel": meta.get("channel"), "title": meta.get("title"), "scan_key": scan.get("key"),
+                        "moment_id": clip["moment_id"], "start": round(clip["start"], 3), "end": round(clip["end"], 3),
+                        "source": src_rel, "src_start": round(clip["start"], 3), "src_end": round(clip["end"], 3),
+                        "mode": mode, "hook_title": title,
+                        "settings": {"split": settings["split"], "cam": settings["cam"], "game": settings["game"],
+                                     "cam_fit": settings.get("cam_fit")},
+                        "created": datetime.now().isoformat(timespec="seconds")}
+                try:
+                    index_clips({f["rel"]: {**made, "variant": v} for v, f in files.items()})
+                except Exception as exc:
+                    log_exception("LIBRARY", exc, "could not update the clips index: ")
                 record_clip(scan, m, clip, mode, files)
                 results.append({"moment_id": clip["moment_id"], "rank": m["rank"], "files": files})
             except Cancelled:
@@ -2472,6 +2782,59 @@ def api_cancel(jid):
     job["cancel"] = True
     job_log(job, "Cancel requested - stopping at the next safe point...", "warn")
     return jsonify({"ok": True})
+
+
+@app.get("/api/clips")
+def api_clips():
+    return jsonify({"ok": True, "clips": list_library(), "exports_dir": str(EXPORT_DIR)})
+
+
+@app.get("/api/clips/info")
+def api_clip_info():
+    rel = str(request.args.get("rel") or "")
+    p = (EXPORT_DIR / rel).resolve()
+    if not rel or not inside_exports(p) or not p.is_file():
+        return jsonify({"ok": False, "error": "That clip file no longer exists."}), 404
+    info = clip_info(rel)
+    index = read_clip_index()
+    local = None
+    if info.get("start") is not None and info.get("end") is not None:
+        src, _ss = find_local_source(info, info["start"], info["end"], index)
+        local = src.name if src is not None else None
+    return jsonify({"ok": True, "info": {
+        "rel": rel, "variant": info["variant"], "start": info.get("start"), "end": info.get("end"),
+        "vod_url": info.get("url"), "channel": info.get("channel"), "title": info.get("title"),
+        "hook_title": info.get("hook_title") or "", "has_settings": bool(info.get("settings")),
+        "file_length": media_duration(p), "local_source": local,
+        "known_times": info.get("start") is not None and info.get("end") is not None}})
+
+
+@app.post("/api/clips/edit")
+def api_clip_edit():
+    data = json_body()
+    rel = str(data.get("rel") or "")
+    p = (EXPORT_DIR / rel).resolve()
+    if not rel or not inside_exports(p) or not p.is_file():
+        return jsonify({"ok": False, "error": "That clip file no longer exists."}), 404
+    try:
+        s = parse_timestamp(data.get("start"), "Start")
+        e = parse_timestamp(data.get("end"), "End")
+    except UserError as exc:
+        return jsonify({"ok": False, "error": exc.message}), 400
+    if s is None or e is None:
+        return jsonify({"ok": False, "error": "Enter both Start and End."}), 400
+    if e <= s:
+        return jsonify({"ok": False, "error": "End must be later than Start."}), 400
+    mode = data.get("mode") if data.get("mode") in ("vertical", "raw", "both") else "vertical"
+    job = new_job("edit")
+    title = data.get("title")
+    run_job(job, edit_clip_worker, {"rel": rel, "start": s, "end": e, "mode": mode,
+                                    "relative": bool(data.get("relative")),
+                                    "title": None if title is None else str(title).strip()[:120],
+                                    "settings": clean_settings(data.get("settings")),
+                                    "layout": "clip" if data.get("layout") == "clip" else "current",
+                                    "replace": bool(data.get("replace"))})
+    return jsonify({"ok": True, "job_id": job["id"]})
 
 
 @app.post("/api/quick-clip")
