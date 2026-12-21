@@ -25,6 +25,7 @@ PeakCuts/
     ├── chat_<id>.json             <- cached Twitch chat logs (safe to delete)
     ├── detect/                    <- last frame used for webcam detection (safe to delete)
     ├── sources/                   <- footage kept so clips can be edited without downloading (max 8 GB)
+    ├── uploads/                   <- copies of videos you uploaded (safe to delete)
     └── clips_index.json           <- how each exported clip was made (times, link, layout)
 ```
 
@@ -60,6 +61,22 @@ You can add the tools while the app is running; no restart is needed.
 - **9:16**: 1080x1920, cam crop on top, gameplay crop on the bottom, optional hook title kept inside the
   safe area (clear of the right-side icons and bottom caption zone).
 - Export folders use the VOD's upload date when known, otherwise today's date.
+
+## Your own video (upload)
+
+The **Your own video** panel takes a video file from your PC (drag & drop or *Choose video file*; mp4, mov, mkv,
+webm, avi, ...). PeakCuts copies it into `cache/uploads/` (your original is never touched), shows it in a player and
+auto-detects the webcam (boxed or green-screen) about a third into the clip - or press **Auto-Detect Cam** at the
+position you paused on. Trim with Start / End (or the *here* buttons), pick **Short / 16:9 original / Both** and the
+short size, then **Render**. Files go to `exports/My_Uploads/` and show up in My Clips, where they can be edited
+without any download. *Recent uploads* re-opens earlier uploads; the trash button deletes only PeakCuts' copy.
+
+## Short sizes
+
+**Short size** in the 9:16 settings (and in the upload panel) picks the split-screen format for every export:
+**9:16** (1080x1920, TikTok / Reels / Shorts), **4:5** (1080x1350, Instagram / Facebook feed) or **1:1**
+(1080x1080). Files go to `shorts_9x16/`, `shorts_4x5/` or `shorts_1x1/`. Switching it refits the cam's top zone
+and the gameplay crop; 16:9 original is always available as the raw format.
 
 ## Quick Clip (any link + timestamp)
 

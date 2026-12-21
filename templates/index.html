@@ -180,6 +180,14 @@ tailwind.config = {
               <button data-fit="fill" title="Fill the TOP ZONE completely - edges of the cam crop may be cut">Fill (crop)</button>
             </div>
           </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-400">Short size</span>
+            <div id="aspectSeg" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+              <button data-aspect="9:16" class="on" title="1080x1920 - TikTok, Reels, Shorts">9:16</button>
+              <button data-aspect="4:5" title="1080x1350 - Instagram / Facebook feed">4:5</button>
+              <button data-aspect="1:1" title="1080x1080 - square">1:1</button>
+            </div>
+          </div>
           <div>
             <label class="text-sm">On-Screen Hook Title <span class="text-slate-500">(optional, burned into the top)</span></label>
             <input id="hookTitle" class="field mt-1" maxlength="120" placeholder="e.g. He did NOT expect that…">
@@ -246,6 +254,60 @@ tailwind.config = {
   </div>
   <div class="text-[11px] text-slate-500 mt-2">9:16 layout: the streamer's saved preset if there is one, else your current layout for the same streamer, else the webcam is auto-detected at that moment.</div>
   <div id="qcResults" class="mt-3 flex flex-col gap-2 empty:hidden"></div>
+</section>
+
+<!-- ===== YOUR OWN VIDEO ===== -->
+<section id="uploadPanel" class="card p-5">
+  <div class="flex flex-wrap items-center gap-2">
+    <i data-lucide="upload" class="w-5 h-5 text-emerald2"></i>
+    <div class="font-bold text-lg">Your own video</div>
+    <span class="text-sm text-slate-400">Upload a clip from your PC → webcam auto-detected → 9:16, 4:5, 1:1 or 16:9.</span>
+  </div>
+  <div id="upDrop" class="mt-3 rounded-xl border-2 border-dashed border-edge bg-obsidian/50 p-4 flex flex-wrap items-center gap-3 transition">
+    <i data-lucide="file-video" class="w-6 h-6 text-slate-500"></i>
+    <div class="text-sm text-slate-300">Drop a video file here, or</div>
+    <label class="btn btn-primary cursor-pointer"><i data-lucide="folder-up" class="w-4 h-4"></i>Choose video file
+      <input id="upFile" type="file" accept="video/*,.mkv,.flv,.ts,.mts,.m2ts,.wmv" class="hidden"></label>
+    <div class="flex-1"></div>
+    <select id="upRecent" class="field !w-auto !py-1.5 max-w-[280px]"><option value="">Recent uploads</option></select>
+    <button id="upRemove" type="button" class="btn btn-ghost !py-1.5 !px-2" title="Remove PeakCuts' copy of this upload (your original file stays)"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+  </div>
+  <div id="upProgWrap" class="hidden mt-2">
+    <div class="flex justify-between text-xs text-slate-400"><span id="upProgText">Uploading…</span><span id="upProgPct">0%</span></div>
+    <div class="h-2 rounded-full bg-obsidian border border-edge overflow-hidden mt-1"><div id="upProgBar" class="h-full" style="width:0%;background:linear-gradient(90deg,#10B981,#8B5CF6)"></div></div>
+  </div>
+  <div id="upWork" class="hidden mt-4 grid md:grid-cols-[1fr_1.15fr] gap-4">
+    <div class="bg-black rounded-lg flex items-center justify-center min-h-[220px]"><video id="upVideo" controls playsinline class="max-h-[52vh] max-w-full"></video></div>
+    <div class="space-y-3 text-sm">
+      <div id="upInfo" class="text-xs text-slate-400"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <div><div class="text-xs text-slate-400 mb-1">Start <span class="text-slate-600">(blank = beginning)</span></div>
+          <input id="upStart" class="field font-mono !py-1.5" placeholder="0:00" autocomplete="off">
+          <button class="nudge mt-1" data-uset="s" title="Set Start to where the video is now">⤓ here</button></div>
+        <div><div class="text-xs text-slate-400 mb-1">End <span class="text-slate-600">(blank = end)</span></div>
+          <input id="upEnd" class="field font-mono !py-1.5" placeholder="end" autocomplete="off">
+          <button class="nudge mt-1" data-uset="e" title="Set End to where the video is now">⤓ here</button></div>
+      </div>
+      <div id="upHint" class="text-xs text-slate-500 min-h-[1rem]"></div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="upDetect" type="button" class="btn btn-ghost !py-1.5" title="Find the webcam at the current video position (or a third into the clip)"><i data-lucide="scan-face" class="w-4 h-4 text-violet-300"></i>Auto-Detect Cam</button>
+        <span id="upCam" class="text-xs text-slate-500 min-w-0">The webcam is detected automatically after upload.</span>
+        <a id="upDebug" href="#" target="_blank" rel="noopener" class="hidden text-[11px] font-semibold text-violet-300 underline">View detection</a>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div id="upFmt" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+          <button data-upfmt="vertical" class="on">9:16 Short</button><button data-upfmt="raw">16:9 original</button><button data-upfmt="both">Both</button>
+        </div>
+        <div id="upAspect" class="seg flex bg-obsidian border border-edge rounded-xl p-1">
+          <button data-aspect="9:16" class="on">9:16</button><button data-aspect="4:5">4:5</button><button data-aspect="1:1">1:1</button>
+        </div>
+      </div>
+      <input id="upTitle" class="field" maxlength="120" placeholder="Hook title (optional)">
+      <div class="text-[11px] text-slate-500">The crop boxes in the 9:16 settings above show and edit the layout for this video.</div>
+      <div class="flex justify-end"><button id="upRender" type="button" class="btn btn-green"><i data-lucide="clapperboard" class="w-4 h-4"></i>Render</button></div>
+    </div>
+  </div>
+  <div id="upResults" class="mt-3 flex flex-col gap-2 empty:hidden"></div>
 </section>
 
 <!-- ===== PROGRESS ===== -->
@@ -474,7 +536,8 @@ const PRESETS = {
   'full':         { cam: { x: 0,   y: 0,   w: 1,   h: 1   }, game: { x: .20, y: 0, w: .60, h: 1 } },
 };
 const CAM_DETECT_VERSION = 3;    // must match DETECT_VERSION in app.py
-const cfg = { mode: 'vertical', split: 35, preset: 'top-left', camMode: '', camFit: 'fit', detectVersion: null, cam: { ...PRESETS['top-left'].cam }, game: { ...PRESETS['top-left'].game } };
+const SHORT_H = { '9:16': 1920, '4:5': 1350, '1:1': 1080 };
+const cfg = { mode: 'vertical', split: 35, preset: 'top-left', camMode: '', camFit: 'fit', detectVersion: null, aspect: '9:16', cam: { ...PRESETS['top-left'].cam }, game: { ...PRESETS['top-left'].game } };
 const state = { scanId: null, key: null, platform: null, meta: null, range: null, moments: [], timeline: null,
   sort: 'score', filter: 'all', chart: null, camFrame: null, camDebug: null, detecting: false, streamerPreset: null, hlId: null, scanning: false, currentJob: null, chartWarned: false };
 
@@ -610,6 +673,15 @@ function syncCrop() {
   $$('#presets .chip').forEach(c => c.classList.toggle('on', c.dataset.preset === cfg.preset));
   $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === cfg.mode));
   $$('#fitSeg button').forEach(b => b.classList.toggle('on', b.dataset.fit === (cfg.camFit || 'fit')));
+  if (!SHORT_H[cfg.aspect]) cfg.aspect = '9:16';
+  $$('[data-aspect]').forEach(b => b.classList.toggle('on', b.dataset.aspect === cfg.aspect));
+  setStyle('#mock', { aspectRatio: cfg.aspect.replace(':', '/') });
+  const al = cfg.aspect;
+  const mb = $('#modeSeg [data-mode="vertical"]'); if (mb) mb.textContent = `${al} Split-Screen`;
+  const qb = $('[data-qfmt="vertical"]'); if (qb) qb.textContent = `${al} Split-Screen`;
+  const ub = $('[data-upfmt="vertical"]'); if (ub) ub.textContent = `${al} Short`;
+  const eb = $('[data-efmt="vertical"]'); if (eb) eb.textContent = al;
+  FMT_BTN.vertical = al;
   const sp = Math.round(cfg.split * 10) / 10;
   txt('#splitVal', `${sp}% / ${Math.round((100 - sp) * 10) / 10}%`);
   const dbg = el('#camDebug');
@@ -659,6 +731,7 @@ function bindControls() {
   on('#btnDetectCam2', 'click', () => runDetectCam({}));
   on('#btnSavePreset', 'click', saveStreamerPreset);
   $$('#fitSeg button').forEach(b => b.addEventListener('click', () => { cfg.camFit = b.dataset.fit; syncCrop(); saveCfg(); }));
+  $$('[data-aspect]').forEach(b => b.addEventListener('click', () => setAspect(b.dataset.aspect)));
   on('#cropStage', 'click', () => { const u = state.camDebug || state.camFrame; if (u) window.open(u, '_blank', 'noopener'); });
   on('#sortSel', 'change', e => { state.sort = e.target.value; safe(renderMoments, 'renderMoments'); });
   on('#filterSel', 'change', e => { state.filter = e.target.value; safe(renderMoments, 'renderMoments'); });
@@ -955,7 +1028,33 @@ function filesHtml(m) {
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="editfile" data-id="${m.id}" data-v="${k}" title="Edit: trim, change format or layout"><i data-lucide="pencil" class="w-3.5 h-3.5"></i>Edit</button>
     <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-act="reveal" data-id="${m.id}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button></div>`).join('');
 }
-const FMT_BTN = { vertical: '9:16', raw: '16:9', both: 'Both' };
+var FMT_BTN = { vertical: '9:16', raw: '16:9', both: 'Both' };
+/* gameplay crop with the BOTTOM ZONE's shape (mirrors gameplay_crop in app.py; assumes a 16:9 source) */
+function gameplayCropJs(split, outH, cam) {
+  let th = Math.round(outH * split / 2) * 2;
+  th = Math.max(Math.floor(outH * 400 / 1920 / 2) * 2, Math.min(Math.floor(outH * 1400 / 1920 / 2) * 2, th));
+  const asp = 1080 / (outH - th);
+  const w = Math.min(1, asp * 1080 / 1920), h = Math.min(1, (1920 * w / asp) / 1080);
+  let x = (1 - w) / 2;
+  if (cam && w < 0.999) {
+    const lo = Math.max(0, 0.5 - 0.85 * w), hi = Math.min(1 - w, 0.5 - 0.15 * w);
+    const ov = xx => Math.max(0, Math.min(xx + w, cam.x + cam.w) - Math.max(xx, cam.x));
+    for (const c of [Math.max(lo, Math.min(hi, cam.x + cam.w)), Math.max(lo, Math.min(hi, cam.x - w))]) if (ov(c) < ov(x) - 1e-6) x = c;
+  }
+  return { x: +x.toFixed(4), y: +((1 - h) / 2).toFixed(4), w: +w.toFixed(4), h: +h.toFixed(4) };
+}
+/* switch short size: refit the cam's TOP ZONE height and the gameplay crop for the new shape */
+function setAspect(a) {
+  if (!SHORT_H[a] || a === cfg.aspect) { cfg.aspect = SHORT_H[a] ? a : cfg.aspect; syncCrop(); return; }
+  cfg.aspect = a;
+  if (cfg.camMode) {                                   // layout came from detection / a detected preset
+    const camWpx = cfg.cam.w * 1920, camHpx = cfg.cam.h * 1080;
+    const split = Math.max(0.25, Math.min(0.6, (1080 * camHpx / camWpx) / SHORT_H[a]));
+    cfg.split = Math.round(split * 1000) / 10;
+    cfg.game = gameplayCropJs(split, SHORT_H[a], cfg.cam);
+  }
+  syncCrop(); saveCfg(); refreshAllFmt();
+}
 function fmtHtml(m) {
   const cur = effMode(m);
   return `<span class="text-slate-400">Format</span>
@@ -1099,7 +1198,7 @@ async function startCut(ids, preview = false, modeOverride = null) {
     const m = byId(id), r = clipRange(m);
     return { moment_id: id, start: r.start, end: r.end, mode: modeOverride || effMode(m), title: m.ui.title };
   });
-  const settings = { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit' };
+  const settings = { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit', aspect: cfg.aspect };
   ids.forEach(id => setStatus(id, 'Queued…'));
   resetProgress();
   let job = null;
@@ -1137,7 +1236,7 @@ function applyCutResult(result, ids, preview) {
   safe(() => {
     if ((result.clips || []).some(c => c.files && c.files.vertical) && state.meta) {
       state.streamerPreset = { cam: { ...cfg.cam }, game: { ...cfg.game }, split: cfg.split / 100, cam_mode: cfg.camMode || null,
-        cam_fit: cfg.camFit, detect_version: cfg.detectVersion, source: 'export' };
+        cam_fit: cfg.camFit, aspect: cfg.aspect, detect_version: cfg.detectVersion, source: 'export' };
       setCamStatus('preset', `Layout saved as ${state.meta.channel}'s preset (on export)`);
     }
   }, 'preset note');
@@ -1323,6 +1422,7 @@ function applyLayout(lay) {
   cfg.preset = '';
   cfg.camMode = lay.cam_mode || lay.mode || '';
   cfg.camFit = lay.cam_fit === 'fill' ? 'fill' : 'fit';
+  if (SHORT_H[lay.aspect]) cfg.aspect = lay.aspect;
   cfg.detectVersion = lay.version ?? lay.detect_version ?? null;
   syncCrop(); saveCfg(); updateCropThumb();
 }
@@ -1361,7 +1461,7 @@ async function runDetectCam({ auto = false, timestamp = null, note = '' } = {}) 
   ['#btnDetectCam', '#btnDetectCam2', '#streamDetect'].forEach(s => setDisabled(s, true));
   setCamStatus('busy', `Detecting webcam${timestamp != null ? ' at ' + hms(timestamp) : ' at the top hype moment'}… (5 frames)`);
   try {
-    const body = { vod_url: state.meta.url, scan_id: state.scanId };     // server picks the split that fits the whole cam
+    const body = { vod_url: state.meta.url, scan_id: state.scanId, aspect: cfg.aspect };     // server picks the split that fits the whole cam
     if (timestamp != null) body.timestamp = timestamp;
     const r = await api('/api/detect-cam', { body });
     if (state.key !== key) return;                                    // another VOD was loaded meanwhile
@@ -1388,7 +1488,7 @@ async function saveStreamerPreset() {
   if (!state.meta) { toast('Scan or load a VOD first so PeakCuts knows which streamer this is.', 'error'); return; }
   try {
     const r = await api('/api/preset', { body: { scan_id: state.scanId, platform: state.platform, channel: state.meta.channel,
-      split: cfg.split / 100, cam: cfg.cam, game: cfg.game, cam_mode: cfg.camMode || '', cam_fit: cfg.camFit || 'fit',
+      split: cfg.split / 100, cam: cfg.cam, game: cfg.game, cam_mode: cfg.camMode || '', cam_fit: cfg.camFit || 'fit', aspect: cfg.aspect,
       detect_version: cfg.detectVersion } });
     state.streamerPreset = r.preset;
     setCamStatus('preset', `Saved as ${state.meta.channel}'s preset${CAM_MODE_LABEL[cfg.camMode] ? ' · ' + CAM_MODE_LABEL[cfg.camMode] : ''}`);
@@ -1478,7 +1578,7 @@ async function runQuickClip(modeOverride) {
     const resp = await api('/api/quick-clip', { body: {
       url: r.url, start: r.sStr, end: r.eStr, pre: +val('#preSlider', 12), post: +val('#postSlider', 15), mode,
       title: val('#qcTitle'), client_channel: state.meta ? state.meta.channel : '',
-      settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit' } } });
+      settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: val('#hookTitle'), cam_fit: cfg.camFit || 'fit', aspect: cfg.aspect } } });
     job = await pollJob(resp.job_id);
   } catch (e) {
     quickState.running = false; setDisabled('#qcClip', false);
@@ -1547,7 +1647,7 @@ function renderLibrary() {
     const len = c.length != null ? Math.round(c.length) + 's' : '';
     const times = c.start != null ? `${hms(c.start)} → ${hms(c.end)}` : '';
     return `<div class="rounded-lg border border-edge bg-obsidian/50 px-3 py-2 flex flex-wrap items-center gap-2 text-sm">
-      <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${c.variant === 'vertical' ? 'glow-violet' : 'glow-amber'}">${c.variant === 'vertical' ? '9:16' : '16:9'}</span>
+      <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${c.variant === 'vertical' ? 'glow-violet' : 'glow-amber'}">${c.aspect || (c.variant === 'vertical' ? '9:16' : '16:9')}</span>
       <span class="font-mono text-xs truncate max-w-[300px]" title="${esc(c.rel)}">${esc(name)}</span>
       <span class="text-xs text-slate-400 truncate max-w-[160px]">${esc(c.channel)}</span>
       ${times ? `<span class="font-mono text-[11px] text-emerald-300">${times}</span>` : ''}
@@ -1593,8 +1693,9 @@ async function openEditor(rel) {
   txt('#editTitle', `Edit · ${name}`);
   setHtml('#editInfo', `${esc(info.channel || '')}${info.title ? ' · ' + esc(info.title) : ''}${info.vod_url ? ` · <a class="underline text-violet-300" target="_blank" rel="noopener" href="${esc(info.vod_url)}">video link</a>` : ''}`
     + (known ? '' : '<br><span class="text-amber-300">This clip was made before PeakCuts remembered clip times, so times are inside this file.</span>'));
-  txt('#editStartLbl', known ? 'Start (VOD time)' : 'Start (in this file)');
-  txt('#editEndLbl', known ? 'End (VOD time)' : 'End (in this file)');
+  const unit = info.kind === 'upload' ? 'time in your video' : known ? 'VOD time' : 'in this file';
+  txt('#editStartLbl', `Start (${unit})`);
+  txt('#editEndLbl', `End (${unit})`);
   setVal('#editStart', hms(known ? info.start : 0));
   setVal('#editEnd', hms(known ? info.end : (info.file_length || 0)));
   setVal('#editHook', info.hook_title || '');
@@ -1625,6 +1726,8 @@ function syncEditor() {
   if (!editCtx.known) {
     msg = editCtx.fullFrame ? 'Re-renders from this 16:9 file on your PC - no download.' : 'Trims this 9:16 clip as it is - no download.';
     if (i.file_length && r.e > i.file_length + 0.5) { msg = `End is past the end of this file (${hms(i.file_length)}).`; cls_ = 'text-red-400'; }
+  } else if (i.kind === 'upload') {
+    msg = 'Re-renders from your uploaded video - no download.';
   } else if (i.local_source && r.s >= i.start - 0.25 && r.e <= i.end + 0.25) {
     msg = 'Uses the footage already on your PC - no download.';
   } else if (i.vod_url) {
@@ -1649,7 +1752,7 @@ async function renderEdit() {
   ctx.running = true; setDisabled('#editRender', true);
   const body = { rel: ctx.rel, start: hms(r.s), end: hms(r.e), mode: ctx.mode, layout: ctx.layout, relative: !ctx.known,
     title: val('#editHook'), replace: isChecked('#editReplace'),
-    settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: '', cam_fit: cfg.camFit || 'fit' } };
+    settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: '', cam_fit: cfg.camFit || 'fit', aspect: cfg.aspect } };
   closeEditor();
   resetProgress();
   let job = null;
@@ -1701,6 +1804,170 @@ on('#modalEdit', 'click', () => {
   if (f) openEditor(f.rel);
 });
 
+/* ====================== your own video: upload ====================== */
+const up = { cur: null, mode: 'vertical', running: false, uploading: false, detecting: false, results: [], list: [] };
+function fmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(1) + ' MB'; }
+async function loadUploads(selectId) {
+  try {
+    const r = await api('/api/uploads');
+    up.list = r.uploads || [];
+    const sel = el('#upRecent'); if (!sel) return;
+    sel.innerHTML = '<option value="">Recent uploads' + (up.list.length ? ` (${up.list.length})` : '') + '</option>' +
+      up.list.map(u => `<option value="${esc(u.id)}">${esc(u.name)} · ${hms(u.duration)}</option>`).join('');
+    if (selectId) sel.value = selectId;
+  } catch (e) { console.warn('[PeakCuts] uploads', e); }
+}
+function uploadFile(file) {
+  if (!file || up.uploading) return;
+  up.uploading = true;
+  show('#upProgWrap'); txt('#upProgText', `Uploading ${file.name} (${fmtSize(file.size)})…`); txt('#upProgPct', '0%'); setStyle('#upProgBar', { width: '0%' });
+  const fd = new FormData(); fd.append('file', file, file.name);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/upload');
+  xhr.upload.onprogress = e => { if (e.lengthComputable) { const p = Math.round(100 * e.loaded / e.total); txt('#upProgPct', p + '%'); setStyle('#upProgBar', { width: p + '%' }); if (p >= 100) txt('#upProgText', 'Reading the video…'); } };
+  xhr.onload = () => {
+    up.uploading = false;
+    let j = {}; try { j = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+    hide('#upProgWrap');
+    if (xhr.status >= 200 && xhr.status < 300 && j.upload) { setUpload(j.upload, true); loadUploads(j.upload.id); toast(`${j.upload.name} uploaded`, 'ok'); }
+    else showAlert({ kind: 'error', title: 'Upload failed', message: j.error || ('HTTP ' + xhr.status), hint: j.hint });
+  };
+  xhr.onerror = () => { up.uploading = false; hide('#upProgWrap'); showAlert({ kind: 'error', title: 'Upload failed', message: 'Lost connection to the PeakCuts server.' }); };
+  xhr.send(fd);
+}
+function setUpload(meta, fresh) {
+  up.cur = meta;
+  show('#upWork');
+  setHtml('#upInfo', `<b class="text-slate-200">${esc(meta.name)}</b> · ${hms(meta.duration)} · ${meta.width}×${meta.height} · ${fmtSize(meta.size || 0)}`);
+  setVal('#upStart', ''); setVal('#upEnd', '');
+  const v = el('#upVideo'); if (v) { v.src = meta.url; try { v.load(); } catch (e) {} }
+  updateUploadHint();
+  const dbg = el('#upDebug'); if (dbg) dbg.classList.add('hidden');
+  const cd = meta.cam_detect;
+  if (!fresh && cd && cd.cam && cd.version === CAM_DETECT_VERSION && cd.aspect === cfg.aspect) applyUploadDetection(cd, true);
+  else if (!(depInfo && depInfo.opencv && !depInfo.opencv.ok)) runUploadDetect(null, true);
+  else txt('#upCam', 'Auto-detect needs OpenCV (run setup.bat). Set the crop boxes above by hand.');
+  icons();
+}
+function readUploadRange() {
+  if (!up.cur) return { ok: false, error: 'Upload a video first.' };
+  const a = parseTs(val('#upStart')), b = parseTs(val('#upEnd')), dur = up.cur.duration;
+  if (!a.ok) return { ok: false, error: 'Start ' + a.error };
+  if (!b.ok) return { ok: false, error: 'End ' + b.error };
+  const s = a.sec ?? 0, e = b.sec ?? dur;
+  if (s >= dur) return { ok: false, error: `Start is past the end of the video (${hms(dur)}).` };
+  if (e - s < 1) return { ok: false, error: 'End must be at least 1 second after Start.' };
+  return { ok: true, s, e: Math.min(e, dur), sStr: val('#upStart').trim(), eStr: val('#upEnd').trim() };
+}
+function updateUploadHint() {
+  const h = el('#upHint'); if (!h || !up.cur) return;
+  const r = readUploadRange();
+  if (!r.ok) { h.className = 'text-xs text-red-400 min-h-[1rem]'; h.textContent = r.error; return; }
+  const whole = r.s <= 0.05 && r.e >= up.cur.duration - 0.05;
+  h.className = 'text-xs text-emerald-300 min-h-[1rem]';
+  h.textContent = whole ? `Whole video (${Math.round(up.cur.duration)}s)` : `Clip: ${hms(r.s)} → ${hms(r.e)} (${Math.round(r.e - r.s)}s)`;
+}
+function applyUploadDetection(r, earlier) {
+  state.camFrame = r.frame_url || state.camFrame;
+  state.camDebug = r.debug_url || null;
+  applyLayout({ cam: r.cam, game: r.game, mode: r.mode, split: r.split, cam_fit: r.cam_fit || 'fit', version: r.version, aspect: r.aspect });
+  const label = CAM_MODE_LABEL[r.mode] || 'Cam';
+  const c = el('#upCam');
+  if (c) { c.className = `text-[11px] font-bold px-2 py-1 rounded-md ${r.mode === 'boxed_cam' ? 'glow-violet' : 'glow-green'}`; c.textContent = `${label} detected${earlier ? ' (earlier)' : ''} at ${hms(r.timestamp || 0)} · crop boxes updated`; }
+  setCamStatus(r.mode, `${label} detected in your video`);
+  const dbg = el('#upDebug'); if (dbg && r.debug_url) { dbg.href = r.debug_url; dbg.classList.remove('hidden'); }
+}
+async function runUploadDetect(t, auto) {
+  if (!up.cur || up.detecting) return;
+  up.detecting = true; setDisabled('#upDetect', true);
+  const c = el('#upCam'); if (c) { c.className = 'text-xs text-violet-300 animate-pulse'; c.textContent = 'Detecting the webcam… (5 frames)'; }
+  const id = up.cur.id;
+  try {
+    const body = { upload_id: id, aspect: cfg.aspect };
+    if (t != null) body.timestamp = t;
+    const r = await api('/api/upload/detect', { body });
+    if (!up.cur || up.cur.id !== id) return;
+    applyUploadDetection(r, false);
+    if (!auto) toast(`${CAM_MODE_LABEL[r.mode] || 'Cam'} detected - crop boxes updated`, 'ok');
+  } catch (e) {
+    if (c) { c.className = 'text-xs text-amber-300'; c.textContent = (auto ? 'Auto-detect: ' : '') + e.message + ' Set the crop boxes above by hand, or try another position.'; }
+    if (!auto) showAlert({ kind: 'warn', title: 'Webcam not detected', message: e.message, hint: e.hint });
+  } finally { up.detecting = false; setDisabled('#upDetect', false); }
+}
+function upResultHtml(q, i) {
+  const f = q.files || {};
+  return `<div class="rounded-lg border border-emerald-500/30 bg-obsidian/60 p-2.5 flex flex-wrap items-center gap-2 text-sm">
+    <i data-lucide="circle-check" class="w-4 h-4 text-emerald-400"></i>
+    <span class="truncate max-w-[300px]">${esc(q.name)}</span><span class="font-mono text-xs text-emerald-300">${hms(q.start)} → ${hms(q.end)}</span>
+    <div class="flex-1"></div>
+    ${Object.keys(f).map(k => `<button class="btn btn-ghost !py-1 !text-xs" data-uact="play" data-ui="${i}" data-v="${k}"><i data-lucide="circle-play" class="w-3.5 h-3.5 text-emerald-400"></i>${k === 'vertical' ? esc(q.aspect) : '16:9'} · ${((f[k].size || 0) / 1048576).toFixed(1)} MB</button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-uact="edit" data-ui="${i}" data-v="${k}" title="Edit"><i data-lucide="pencil" class="w-3.5 h-3.5"></i></button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-uact="open" data-ui="${i}" data-v="${k}" title="Open"><i data-lucide="external-link" class="w-3.5 h-3.5"></i></button>
+      <button class="btn btn-ghost !py-1 !px-2 !text-xs" data-uact="reveal" data-ui="${i}" data-v="${k}" title="Show in folder"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i></button>`).join('')}
+  </div>`;
+}
+async function renderUpload() {
+  if (up.running) { toast('Already rendering…'); return; }
+  const r = readUploadRange();
+  if (!r.ok) { updateUploadHint(); toast(r.error, 'error'); return; }
+  if (!depInfo || !depInfo.ffmpeg || !depInfo.ffmpeg.ok) await refreshStatus();
+  if (depInfo && depInfo.ffmpeg && !depInfo.ffmpeg.ok) { pillClick('ffmpeg', 'FFmpeg'); return; }
+  up.running = true; setDisabled('#upRender', true);
+  resetProgress();
+  const cur = up.cur, aspect = cfg.aspect;
+  let job = null;
+  try {
+    job = await pollJob((await api('/api/upload/render', { body: { upload_id: cur.id, start: r.sStr, end: r.eStr, mode: up.mode, title: val('#upTitle'),
+      settings: { split: cfg.split / 100, cam: cfg.cam, game: cfg.game, title: '', cam_fit: cfg.camFit || 'fit', aspect } } })).job_id);
+  } catch (e) { up.running = false; setDisabled('#upRender', false); showAlert({ kind: 'error', title: 'Render failed', message: e.message }); return; }
+  up.running = false; setDisabled('#upRender', false);
+  if (job.status === 'done' && job.result) {
+    safe(() => {
+      const res = job.result, files = res.files || {};
+      up.results.push({ name: res.name, start: res.start, end: res.end, files, aspect });
+      setHtml('#upResults', up.results.map(upResultHtml).reverse().join('')); icons();
+      loadLibrary();
+      toast(`Saved to exports/${res.folder}`, 'ok');
+      const k = files.vertical ? 'vertical' : Object.keys(files)[0];
+      if (k) openModal({ id: 'upload', rank: 0, timestamp: '', score: 0, libName: `${res.name} · ${hms(res.start)} → ${hms(res.end)}`, quick: { start: res.start, end: res.end }, ui: { files } }, k);
+    }, 'upload result');
+  } else if (job.status === 'cancelled') toast('Render cancelled.');
+  else { const er = job.error || {}; showAlert({ kind: 'error', title: 'Render failed', message: er.message || 'Unknown error (see the console window).', hint: er.hint }); }
+}
+on('#upFile', 'change', e => { const f = e.target.files && e.target.files[0]; if (f) uploadFile(f); e.target.value = ''; });
+const dropZone = el('#upDrop');
+if (dropZone) {
+  ['dragenter', 'dragover'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.add('border-emerald-500'); }));
+  ['dragleave', 'drop'].forEach(ev => dropZone.addEventListener(ev, e => { e.preventDefault(); dropZone.classList.remove('border-emerald-500'); }));
+  dropZone.addEventListener('drop', e => { const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) uploadFile(f); });
+}
+on('#upRecent', 'change', () => { const u = up.list.find(x => x.id === val('#upRecent')); if (u) setUpload(u, false); });
+on('#upRemove', 'click', async () => {
+  const id = val('#upRecent') || (up.cur && up.cur.id); if (!id) return;
+  try { await api(`/api/uploads/${id}/remove`, { body: {} }); } catch (e) { toast(e.message, 'error'); return; }
+  if (up.cur && up.cur.id === id) { up.cur = null; hide('#upWork'); const v = el('#upVideo'); if (v) { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} } }
+  toast('Upload copy removed (your original file is untouched).', 'ok');
+  loadUploads();
+});
+on('#upStart', 'input', updateUploadHint);
+on('#upEnd', 'input', updateUploadHint);
+on('#upDetect', 'click', () => { const v = el('#upVideo'); runUploadDetect(v && v.currentTime > 0.5 ? v.currentTime : null, false); });
+on('#upRender', 'click', renderUpload);
+$$('[data-uset]').forEach(b => b.addEventListener('click', () => {
+  const v = el('#upVideo'); if (!v) return;
+  setVal(b.dataset.uset === 's' ? '#upStart' : '#upEnd', hms(v.currentTime || 0)); updateUploadHint();
+}));
+$$('[data-upfmt]').forEach(b => b.addEventListener('click', () => { up.mode = b.dataset.upfmt; $$('[data-upfmt]').forEach(x => x.classList.toggle('on', x === b)); }));
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('[data-uact]') : null; if (!b) return;
+  const q = up.results[+b.dataset.ui]; if (!q) return;
+  const f = q.files[b.dataset.v]; if (!f) return;
+  if (b.dataset.uact === 'play') openModal({ id: 'upload', rank: 0, timestamp: '', score: 0, libName: q.name, quick: { start: q.start, end: q.end }, ui: { files: q.files } }, b.dataset.v);
+  else if (b.dataset.uact === 'edit') openEditor(f.rel);
+  else if (b.dataset.uact === 'open') openFolder(f.rel, 'open');
+  else openFolder(f.rel);
+});
+
 /* ====================== init ====================== */
 safe(loadCfg, 'loadCfg');
 safe(bindControls, 'bindControls');
@@ -1712,6 +1979,7 @@ refreshStatus();
 refreshSavedScans();
 autoLoadForUrl(val('#urlInput'));      // page refresh: bring back the last scan of this VOD
 loadLibrary();
+loadUploads();
 setInterval(refreshStatus, 30000);
 icons();
 </script>

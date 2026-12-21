@@ -1,11 +1,11 @@
 {
-  "version": "2026.12.19-2",
+  "version": "2026.12.21-1",
   "notes": [
-    "New 'My Clips' library at the bottom: every clip in exports/, searchable, with Preview / Edit / Open",
-    "Edit any exported clip: trim (with 'set to video position' buttons), switch 9:16 / 16:9 / Both, new layout or hook title",
-    "Edits re-render from footage already on your PC (no download); only times outside the clip download that part again",
-    "Edited clips are saved as new files; tick 'Replace' to move the old one to exports/_old (never deleted)",
-    "Clips made from now on keep their footage in cache/sources (oldest removed above 8 GB) so they stay editable"
+    "New 'Your own video' panel: upload a clip from your PC (drag & drop), the webcam is auto-detected, trim it and render",
+    "New short sizes: 9:16, 4:5 (Instagram feed) and 1:1 (square) for every export, plus 16:9 original",
+    "Switching the short size refits the cam and gameplay crops automatically",
+    "Uploaded clips appear in My Clips and can be edited like any other clip (no download)",
+    "Better boxed-cam detection near screen corners (a drawn border now beats the screen edge)"
   ],
   "files": [
     "app.py",

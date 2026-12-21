@@ -98,6 +98,19 @@ FORMAT_SELECTOR = "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b"
 FORMAT_SORT = ["res:1080", "fps", "vcodec:h264", "acodec:aac"]
 
 TITLE_X = 70
+# split-screen short sizes: aspect -> (output height at 1080 wide, file / folder tag)
+ASPECTS = {"9:16": (1920, "9x16"), "4:5": (1350, "4x5"), "1:1": (1080, "1x1")}
+
+
+def aspect_of(settings):
+    a = (settings or {}).get("aspect")
+    return a if a in ASPECTS else "9:16"
+
+
+def out_height(aspect):
+    return ASPECTS.get(aspect, ASPECTS["9:16"])[0]
+
+
 TITLE_W = 840      # keeps text away from the right-side TikTok/Reels/Shorts icons
 TITLE_Y = 190      # keeps text below the top UI bar
 
@@ -430,9 +443,10 @@ def build_meta(platform, vid, info):
 # --------------------------------------------------------------------------
 SCAN_FILE_VERSION = 3
 CLIP_NAME_RE = re.compile(
-    r"^(\d{2,3})_(\d{2})h(\d{2})m(\d{2})s_hype(\d+)_(9x16|raw)(?:_v(\d+))?\.mp4$", re.I)
+    r"^(\d{2,3})_(\d{2})h(\d{2})m(\d{2})s_hype(\d+)_(9x16|4x5|1x1|raw)(?:_v(\d+))?\.mp4$", re.I)
 VARIANT_DIRS = {"vertical": "shorts_9x16", "raw": "raw"}
-FILE_VARIANT = {"9x16": "vertical", "raw": "raw"}
+VARIANT_DIR_LIST = [("vertical", "shorts_9x16"), ("vertical", "shorts_4x5"), ("vertical", "shorts_1x1"), ("raw", "raw")]
+FILE_VARIANT = {"9x16": "vertical", "4x5": "vertical", "1x1": "vertical", "raw": "raw"}
 KEY_RE = re.compile(r"^[\w\-]{1,120}$")
 
 
@@ -505,7 +519,7 @@ def discover_exports(meta):
     """Look in this VOD's exports folder for clips named like 01_01h24m15s_hype96_9x16.mp4."""
     base = EXPORT_DIR / (meta.get("export_folder") or pick_export_folder(meta))
     found = []
-    for variant, sub in VARIANT_DIRS.items():
+    for variant, sub in VARIANT_DIR_LIST:
         d = base / sub
         if not d.is_dir():
             continue
@@ -1220,6 +1234,7 @@ def clean_settings(s):
         "game": clean_box(s.get("game"), DEFAULT_GAME),
         "title": str(s.get("title") or "").strip()[:120],
         "cam_fit": "fill" if s.get("cam_fit") == "fill" else "fit",
+        "aspect": aspect_of(s),
     }
 
 
@@ -1228,7 +1243,7 @@ def crop_filter(b):
             f"x=trunc(iw*{b['x']:.5f}):y=trunc(ih*{b['y']:.5f})")
 
 
-def title_filters(title, work_dir):
+def title_filters(title, work_dir, out_h=1920):
     """drawtext filters (one per line, each centred inside the safe area)."""
     title = re.sub(r"\s+", " ", (title or "").strip())
     if not title:
@@ -1252,14 +1267,15 @@ def title_filters(title, work_dir):
         out.append(
             f"drawtext={font_opt}textfile=title_{i}.txt:fontsize={fs}:fontcolor=white:"
             f"borderw=3:bordercolor=black@0.9:box=1:boxcolor=black@0.55:boxborderw=16:"
-            f"x={TITLE_X}+({TITLE_W}-text_w)/2:y={TITLE_Y + i * line_h}")
+            f"x={TITLE_X}+({TITLE_W}-text_w)/2:y={int(TITLE_Y * out_h / 1920) + i * line_h}")
     return out
 
 
 def build_vertical_graph(settings, title, work_dir):
-    th = int(round(1920 * settings["split"] / 2.0)) * 2
-    th = int(clamp(th, 400, 1400))
-    bh = 1920 - th
+    out_h = out_height(aspect_of(settings))
+    th = int(round(out_h * settings["split"] / 2.0)) * 2
+    th = int(clamp(th, int(out_h * 400 / 1920) // 2 * 2, int(out_h * 1400 / 1920) // 2 * 2))
+    bh = out_h - th
     if settings.get("cam_fit", "fit") == "fill":
         # fill: cam covers the whole TOP ZONE, overflow is cropped
         top = [f"[s1]{crop_filter(settings['cam'])},scale=1080:{th}:force_original_aspect_ratio=increase:flags=lanczos,"
@@ -1278,7 +1294,7 @@ def build_vertical_graph(settings, title, work_dir):
         f"crop=1080:{bh},setsar=1[bot]",
         "[top][bot]vstack=inputs=2[stk]",
     ]
-    chain = title_filters(title, work_dir)
+    chain = title_filters(title, work_dir, out_h)
     parts.append("[stk]" + ",".join(chain + ["format=yuv420p"]) + "[v]")
     return ";".join(parts)
 
@@ -1368,7 +1384,8 @@ def run_ffmpeg(job, args, duration, p0, p1, stage, cwd):
                         hint="The full FFmpeg command and stderr are printed in the console window.")
 
 
-def render_outputs(job, src, ss, dur, mode, folder, stem, settings, title, work, base, span, label, as_is=False):
+def render_outputs(job, src, ss, dur, mode, folder, stem, settings, title, work, base, span, label, as_is=False,
+                   as_is_tag="9x16"):
     """Encode one clip from a source file into the requested format(s). ss = start offset inside the source
     (None = whole source). Returns {variant: file_info}. Never overwrites: a taken name gets _v2, _v3..."""
     steps = (["vertical"] if mode in ("vertical", "both") else []) + (["raw"] if mode in ("raw", "both") else [])
@@ -1380,7 +1397,7 @@ def render_outputs(job, src, ss, dur, mode, folder, stem, settings, title, work,
         p0 = base + span * (lo + per * k)
         p1 = base + span * (lo + per * (k + 1))
         if step == "vertical" and as_is:                 # already 9:16: trim only, keep the picture as it is
-            out = unique_path(folder / "shorts_9x16" / f"{stem}_9x16.mp4")
+            out = unique_path(folder / f"shorts_{as_is_tag}" / f"{stem}_{as_is_tag}.mp4")
             out.parent.mkdir(parents=True, exist_ok=True)
             args = seek + ["-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
                            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-pix_fmt", "yuv420p",
@@ -1388,15 +1405,16 @@ def render_outputs(job, src, ss, dur, mode, folder, stem, settings, title, work,
             job_log(job, f"Trimming the 9:16 clip for {label}...")
             run_ffmpeg(job, args, dur, p0, p1, f"Trimming 9:16 - {label}", work)
         elif step == "vertical":
-            out = folder / "shorts_9x16" / f"{stem}_9x16.mp4"
+            tag = ASPECTS[aspect_of(settings)][1]
+            out = folder / f"shorts_{tag}" / f"{stem}_{tag}.mp4"
             out.parent.mkdir(parents=True, exist_ok=True)
             out = unique_path(out)
             graph = build_vertical_graph(settings, title or settings["title"], work)
             args = seek + ["-i", str(src), "-filter_complex", graph, "-map", "[v]", "-map", "0:a:0?",
                            "-c:v", "libx264", "-preset", "fast", "-crf", "17", "-profile:v", "high",
                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
-            job_log(job, f"Rendering 9:16 split-screen for {label}...")
-            run_ffmpeg(job, args, dur, p0, p1, f"Rendering 9:16 - {label}", work)
+            job_log(job, f"Rendering {aspect_of(settings)} split-screen for {label}...")
+            run_ffmpeg(job, args, dur, p0, p1, f"Rendering {aspect_of(settings)} - {label}", work)
         else:
             out = folder / "raw" / f"{stem}_raw.mp4"
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -1420,8 +1438,9 @@ CLIPS_INDEX_NAME = "clips_index.json"        # cache/clips_index.json: how every
 SOURCES_MAX_BYTES = 8 * 1024 ** 3
 INDEX_LOCK = threading.Lock()
 OLD_DIR_NAME = "_old"                        # exports/_old/ holds files replaced by an edit
-VARIANT_OF_DIR = {"shorts_9x16": "vertical", "raw": "raw"}
-QUICK_NAME_RE = re.compile(r"^quick_(\d{2})h(\d{2})m(\d{2})s-(\d{2})h(\d{2})m(\d{2})s_(9x16|raw)(?:_v\d+)?\.mp4$", re.I)
+VARIANT_OF_DIR = {"shorts_9x16": "vertical", "shorts_4x5": "vertical", "shorts_1x1": "vertical", "raw": "raw"}
+QUICK_NAME_RE = re.compile(r"^quick_(\d{2})h(\d{2})m(\d{2})s-(\d{2})h(\d{2})m(\d{2})s_(9x16|4x5|1x1|raw)(?:_v\d+)?\.mp4$", re.I)
+SHORT_TAG_RE = re.compile(r"_(9x16|4x5|1x1)(?:_v\d+)?\.mp4$", re.I)
 
 
 def clips_index_path():
@@ -1501,7 +1520,7 @@ def variant_of(rel):
     v = VARIANT_OF_DIR.get(parts[-2]) if len(parts) >= 2 else None
     if v:
         return v
-    return "vertical" if rel.lower().endswith("_9x16.mp4") or "_9x16_v" in rel.lower() else "raw"
+    return "vertical" if SHORT_TAG_RE.search(rel) else "raw"
 
 
 def legacy_clip_info(rel):
@@ -1585,7 +1604,9 @@ def list_library():
             "channel": info.get("channel") or rel.split("/")[0].rsplit("_", 1)[0].replace("_", " "),
             "title": info.get("title") or "", "start": start, "end": end,
             "length": round(end - start, 1) if (start is not None and end is not None) else None,
-            "vod_url": info.get("url"), "mode_made": info.get("mode"),
+            "vod_url": info.get("url"), "mode_made": info.get("mode"), "kind": info.get("kind"),
+            "aspect": ({"9x16": "9:16", "4x5": "4:5", "1x1": "1:1"}[SHORT_TAG_RE.search(rel).group(1).lower()]
+                       if SHORT_TAG_RE.search(rel) else "16:9"),
             "editable_without_download": has_src or local_raw,
             "can_download": bool(info.get("url")) and start is not None,
         })
@@ -1602,7 +1623,8 @@ def edit_clip_worker(job, p):
     orig = EXPORT_DIR / rel
     folder = EXPORT_DIR / rel.split("/")[0]
     name = rel.split("/")[-1]
-    stem = re.sub(r"_(9x16|raw)(?:_v\d+)?\.mp4$", "", name, flags=re.I)
+    stem = re.sub(r"_(9x16|4x5|1x1|raw)(?:_v\d+)?\.mp4$", "", name, flags=re.I)
+    tag_m = SHORT_TAG_RE.search(name)
     known = info.get("start") is not None and info.get("end") is not None
     work = Path(tempfile.mkdtemp(prefix="edit_", dir=str(CACHE_DIR)))
     try:
@@ -1625,9 +1647,9 @@ def edit_clip_worker(job, p):
             s, e = p["start"], p["end"]
             if e - s < 1:
                 raise UserError("The edited clip must be at least 1 second long.", "bad_range")
-            if e - s > QUICK_MAX_LEN:
-                raise UserError(f"An edited clip can be at most {QUICK_MAX_LEN // 60} minutes long.", "bad_range")
             src, ss = find_local_source(info, s, e, index)
+            if src is None and e - s > QUICK_MAX_LEN:
+                raise UserError(f"A downloaded edit can be at most {QUICK_MAX_LEN // 60} minutes long.", "bad_range")
             abs_s, abs_e = s, e
             if src is not None:
                 job_log(job, f"Using footage already on your PC ({src.name}) - no download needed.", "ok")
@@ -1647,13 +1669,14 @@ def edit_clip_worker(job, p):
         settings = p["settings"]
         layout = "your current layout"
         if p["layout"] == "clip" and info.get("settings"):
-            settings = clean_settings({**info["settings"], "title": settings["title"]})
+            settings = clean_settings({**info["settings"], "title": settings["title"], "aspect": settings["aspect"]})
             layout = "the layout this clip was made with"
         elif p["layout"] == "clip" and info.get("channel"):
             pr = get_preset(info.get("platform"), info["channel"])
             if pr and pr.get("cam"):
                 settings = clean_settings({"split": pr.get("split"), "cam": pr["cam"], "game": pr.get("game"),
-                                           "cam_fit": pr.get("cam_fit"), "title": settings["title"]})
+                                           "cam_fit": pr.get("cam_fit"), "title": settings["title"],
+                                           "aspect": settings["aspect"]})
                 layout = f"{info['channel']}'s saved preset"
         if p["mode"] in ("vertical", "both"):
             job_log(job, f"9:16 layout: {layout}")
@@ -1664,7 +1687,8 @@ def edit_clip_worker(job, p):
             stem = f"quick_{fmt_file(abs_s)}-{fmt_file(abs_e)}"
         with RENDER_LOCK:
             files = render_outputs(job, src, ss, e - s, p["mode"], folder, stem, settings, title, work,
-                                   0.0, 100.0, f"edit of {name}", as_is=as_is)
+                                   0.0, 100.0, f"edit of {name}", as_is=as_is,
+                                   as_is_tag=tag_m.group(1).lower() if tag_m else "9x16")
         moved = None
         if p["replace"]:
             dest = unique_path(EXPORT_DIR / OLD_DIR_NAME / rel)
@@ -1679,7 +1703,7 @@ def edit_clip_worker(job, p):
                                                                   "src_end")},
                                      "start": abs_s, "end": abs_e, "variant": v, "mode": p["mode"],
                                      "settings": {"split": settings["split"], "cam": settings["cam"],
-                                                  "game": settings["game"], "cam_fit": settings.get("cam_fit")},
+                                                  "game": settings["game"], "cam_fit": settings.get("cam_fit"), "aspect": aspect_of(settings)},
                                      "hook_title": title, "edited_from": rel,
                                      "created": datetime.now().isoformat(timespec="seconds")}
             if abs_s is None:                     # times unknown: remember it was trimmed from this file
@@ -1732,7 +1756,7 @@ def process_clips(job, scan, clips, settings):
                         "source": src_rel, "src_start": round(clip["start"], 3), "src_end": round(clip["end"], 3),
                         "mode": mode, "hook_title": title,
                         "settings": {"split": settings["split"], "cam": settings["cam"], "game": settings["game"],
-                                     "cam_fit": settings.get("cam_fit")},
+                                     "cam_fit": settings.get("cam_fit"), "aspect": aspect_of(settings)},
                         "created": datetime.now().isoformat(timespec="seconds")}
                 try:
                     index_clips({f["rel"]: {**made, "variant": v} for v, f in files.items()})
@@ -1770,16 +1794,16 @@ def quick_layout(job, meta, url, t_center, settings, client_channel):
     p = get_preset(meta["platform"], meta["channel"])
     if p and p.get("cam"):
         s = clean_settings({"split": p.get("split"), "cam": p["cam"], "game": p.get("game"),
-                            "cam_fit": p.get("cam_fit"), "title": title})
+                            "cam_fit": p.get("cam_fit"), "title": title, "aspect": settings["aspect"]})
         return s, f"{meta['channel']}'s saved preset", p.get("cam_mode")
     if client_channel and str(client_channel).casefold() == str(meta["channel"]).casefold():
         return settings, "your current layout (same streamer)", None
     try:
         job_progress(job, 3, "Detecting the webcam for the 9:16 layout", True)
         job_log(job, f"No saved preset for {meta['channel']} - auto-detecting the webcam at {fmt_hms(t_center)}...")
-        res = detect_cam(url, max(0.0, t_center - 1.6), None, None)
+        res = detect_cam(url, max(0.0, t_center - 1.6), None, None, settings["aspect"])
         s = clean_settings({"split": res["split"], "cam": res["cam"], "game": res["game"],
-                            "cam_fit": res.get("cam_fit"), "title": title})
+                            "cam_fit": res.get("cam_fit"), "title": title, "aspect": settings["aspect"]})
         return s, f"auto-detected {'Boxed Cam' if res['mode'] == 'boxed_cam' else 'Green-Screen Cam'}", res["mode"]
     except UserError as exc:
         job_log(job, f"Webcam auto-detect skipped ({exc.message}) - using your current layout.", "warn")
@@ -1877,12 +1901,13 @@ def norm_box(x0, y0, x1, y1, W, H):
             "w": round(max(1.0, x1 - x0) / W, 4), "h": round(max(1.0, y1 - y0) / H, 4)}
 
 
-def gameplay_crop(W, H, split, cam=None):
+def gameplay_crop(W, H, split, cam=None, out_h=1920):
     """Crop with exactly the BOTTOM ZONE's aspect ratio (1080 x bottom height). Centred on the screen, but slid
     sideways away from the webcam when that keeps more of the cam out - the screen centre (crosshair) always
     stays well inside the crop."""
-    th = int(clamp(int(round(1920 * split / 2.0)) * 2, 400, 1400))
-    aspect = 1080.0 / (1920 - th)
+    th = int(round(out_h * split / 2.0)) * 2
+    th = int(clamp(th, int(out_h * 400 / 1920) // 2 * 2, int(out_h * 1400 / 1920) // 2 * 2))
+    aspect = 1080.0 / (out_h - th)
     w = min(1.0, aspect * H / W)
     h = min(1.0, (W * w / aspect) / H)
     x = (1 - w) / 2
@@ -2020,7 +2045,7 @@ def _hcov(ch_, r, c0, c1):
     return 0.0 if c1 - c0 < 4 else float(ch_[r, c1] - ch_[r, c0]) / (c1 - c0)
 
 
-def _candidates(profile, positions, k=4, thr=0.35):
+def _candidates(profile, positions, k=6, thr=0.35):
     """Local maxima of an edge-projection profile, strongest first."""
     out = []
     n = len(profile)
@@ -2100,9 +2125,15 @@ def find_boxed_cam(grays, face):
                     if score < 0.75:
                         continue
                     area = w * h
-                    # near-equal scores: prefer the OUTER rectangle (the overlay border, not a door frame inside the cam)
-                    if best is None or score > best["score"] + 0.04 or (score > best["score"] - 0.04 and area > best["area"]):
-                        best = {"box": (L, T, R, B), "score": score, "area": area, "kinds": kinds, "cov": cov}
+                    nlines = sum(k == "line" for k in kinds)
+                    # near-equal scores: a drawn border line beats the screen edge behind it; among equals prefer
+                    # the OUTER rectangle (the overlay border, not a door frame inside the cam)
+                    better = best is None or score > best["score"] + 0.04
+                    if not better and score > best["score"] - 0.04:
+                        better = (nlines, area) > (best["nlines"], best["area"])
+                    if better:
+                        best = {"box": (L, T, R, B), "score": score, "area": area, "kinds": kinds, "cov": cov,
+                                "nlines": nlines}
     return best
 
 
@@ -2336,12 +2367,12 @@ def find_greenscreen_cam(colors, face, W, H, seg=None):
                               "width_x_face": round(float((x1 - x0) / fw), 2)}
 
 
-def recommended_split(cam_w_px, cam_h_px):
-    """TOP ZONE height that shows the whole cam at full width (1080 px), as a share of 1920."""
+def recommended_split(cam_w_px, cam_h_px, out_h=1920):
+    """TOP ZONE height that shows the whole cam at full width (1080 px), as a share of the output height."""
     if cam_w_px <= 0 or cam_h_px <= 0:
         return 0.35
     th = 1080.0 * cam_h_px / cam_w_px
-    return round(clamp(th / 1920.0, 0.25, 0.60), 3)
+    return round(clamp(th / float(out_h), 0.25, 0.60), 3)
 
 
 def draw_detection(frame, scale, face, cam_px, game, mode, contour=None):
@@ -2365,7 +2396,7 @@ def draw_detection(frame, scale, face, cam_px, game, mode, contour=None):
     return img
 
 
-def analyze_cam_frames(frames_bgr, split=None):
+def analyze_cam_frames(frames_bgr, split=None, aspect="9:16"):
     """frames_bgr: list of BGR images. Returns TOP (cam) + BOTTOM (gameplay) crops, the split that fits the
     whole cam, and an annotated debug frame. split=None -> recommend one from the cam's shape."""
     require_opencv()
@@ -2402,17 +2433,18 @@ def analyze_cam_frames(frames_bgr, split=None):
         cam_px, info = find_greenscreen_cam(colors, face, W, H, seg)
         mode = "greenscreen_cam"
     x0, y0, x1, y1 = cam_px
-    rec = recommended_split(x1 - x0, y1 - y0)
+    out_h = out_height(aspect if aspect in ASPECTS else "9:16")
+    rec = recommended_split(x1 - x0, y1 - y0, out_h)
     use_split = rec if split is None else clamp(split, 0.25, 0.60)
     cam = norm_box(x0, y0, x1, y1, W, H)
     cam["mode"] = mode
-    game = gameplay_crop(W, H, use_split, cam)
+    game = gameplay_crop(W, H, use_split, cam, out_h)
     face_n = norm_box(face[0], face[1], face[0] + face[2], face[1] + face[3], W, H)
     src_w, src_h = w0, h0
     info["cam_px_in_source"] = [int(round(cam["w"] * src_w)), int(round(cam["h"] * src_h))]
     debug = draw_detection(frames_bgr[len(frames_bgr) // 2], scale, face, cam_px, game, mode, contour)
     return {"cam": cam, "game": game, "mode": mode, "split": round(use_split, 3), "recommended_split": rec,
-            "cam_fit": "fit", "face": face_n, "face_frames": face_frames, "frames": len(grays),
+            "cam_fit": "fit", "aspect": aspect if aspect in ASPECTS else "9:16", "face": face_n, "face_frames": face_frames, "frames": len(grays),
             "analysis_size": [W, H], "details": info, "debug_image": debug, "version": DETECT_VERSION}
 
 
@@ -2487,7 +2519,7 @@ def default_detect_time(url, scan):
 
 def store_cam_detect(scan, url, result):
     """Remember the detection in the VOD's saved scan so a refresh doesn't re-run it."""
-    keep = {k: result.get(k) for k in ("cam", "game", "mode", "split", "cam_fit", "version", "timestamp",
+    keep = {k: result.get(k) for k in ("cam", "game", "mode", "split", "cam_fit", "aspect", "version", "timestamp",
                                        "frame_url", "debug_url", "detected_at")}
     if scan is not None:
         scan["cam_detect"] = keep
@@ -2511,7 +2543,7 @@ def store_cam_detect(scan, url, result):
             log_exception("DETECT", exc, "could not store detection in the scan file: ")
 
 
-def detect_cam(url, timestamp=None, scan=None, split=None):
+def detect_cam(url, timestamp=None, scan=None, split=None, aspect="9:16"):
     require_opencv()
     platform, vid = detect_url(url)
     if not platform:
@@ -2529,7 +2561,7 @@ def detect_cam(url, timestamp=None, scan=None, split=None):
         with DETECT_LOCK:
             console_log("DETECT", f"{url} @ {fmt_hms(t)}: grabbing {CAM_FRAMES} frames {CAM_SPACING}s apart")
             frames = grab_frames(url, t, work)
-            res = analyze_cam_frames(frames, split)
+            res = analyze_cam_frames(frames, split, aspect)
         name = f"{platform}_{vid}.jpg"
         cv2.imwrite(str(DETECT_DIR / name), frames[len(frames) // 2], [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         dbg_name = f"{platform}_{vid}_detection.jpg"
@@ -2575,7 +2607,7 @@ def save_preset(platform, channel, settings, source, cam_mode=None, detect_versi
         return None
     entry = {"platform": platform, "channel": channel, "split": round(settings["split"], 4),
              "cam": settings["cam"], "game": settings["game"], "cam_mode": cam_mode or None,
-             "cam_fit": settings.get("cam_fit", "fit"),
+             "cam_fit": settings.get("cam_fit", "fit"), "aspect": aspect_of(settings),
              "detect_version": (int(detect_version) if str(detect_version or "").isdigit() else None) if cam_mode else None,
              "source": source, "updated_at": datetime.now().isoformat(timespec="seconds")}
     with PRESET_LOCK:
@@ -2805,7 +2837,7 @@ def api_clip_info():
         "rel": rel, "variant": info["variant"], "start": info.get("start"), "end": info.get("end"),
         "vod_url": info.get("url"), "channel": info.get("channel"), "title": info.get("title"),
         "hook_title": info.get("hook_title") or "", "has_settings": bool(info.get("settings")),
-        "file_length": media_duration(p), "local_source": local,
+        "file_length": media_duration(p), "local_source": local, "kind": info.get("kind"),
         "known_times": info.get("start") is not None and info.get("end") is not None}})
 
 
@@ -2834,6 +2866,248 @@ def api_clip_edit():
                                     "settings": clean_settings(data.get("settings")),
                                     "layout": "clip" if data.get("layout") == "clip" else "current",
                                     "replace": bool(data.get("replace"))})
+    return jsonify({"ok": True, "job_id": job["id"]})
+
+
+# --------------------------------------------------------------------------
+# Your own videos: upload -> webcam auto-detect -> 9:16 / 4:5 / 1:1 / 16:9
+# --------------------------------------------------------------------------
+UPLOAD_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".flv", ".ts", ".mts", ".m2ts", ".wmv", ".mpg", ".mpeg"}
+UPLOAD_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+UPLOADS_EXPORT_FOLDER = "My_Uploads"
+
+
+def uploads_dir():
+    return CACHE_DIR / "uploads"
+
+
+def video_props(path):
+    """(duration, width, height) via 'ffmpeg -i'."""
+    ff = find_ffmpeg()
+    if not ff:
+        raise UserError("FFmpeg was not found.", "ffmpeg_missing", hint=FFMPEG_HINT)
+    try:
+        r = subprocess.run([ff, "-hide_banner", "-i", str(path)], capture_output=True, text=True, timeout=30,
+                           creationflags=NO_WINDOW, encoding="utf-8", errors="replace")
+    except Exception:
+        return None, None, None
+    err = r.stderr or ""
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", err)
+    dur = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
+    v = re.search(r"Stream #.*Video:.*?(\d{2,5})x(\d{2,5})", err)
+    return dur, (int(v.group(1)) if v else None), (int(v.group(2)) if v else None)
+
+
+def read_upload(uid):
+    if not UPLOAD_ID_RE.match(str(uid or "")):
+        raise UserError("Unknown upload.", "upload_not_found")
+    p = uploads_dir() / f"{uid}.json"
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            meta = json.load(fh)
+    except Exception:
+        raise UserError("That uploaded video is no longer there - upload it again.", "upload_not_found")
+    path = uploads_dir() / meta["file"]
+    if not path.is_file():
+        raise UserError("That uploaded video is no longer there - upload it again.", "upload_not_found")
+    return meta, path
+
+
+def upload_public(meta):
+    return {**meta, "url": f"/uploads/{quote(meta['file'])}"}
+
+
+def grab_frames_local(path, t, out_dir):
+    ff = find_ffmpeg()
+    if not ff:
+        raise UserError("FFmpeg was not found.", "ffmpeg_missing", hint=FFMPEG_HINT)
+    for p in out_dir.glob("f_*.jpg"):
+        p.unlink()
+    cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{t:.2f}", "-i", str(path),
+           "-vf", f"fps={1.0 / CAM_SPACING:.4f},scale='min(1280,iw)':-2", "-frames:v", str(CAM_FRAMES), "-q:v", "3",
+           str(out_dir / "f_%02d.jpg")]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW,
+                       encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        console_log("FFMPEG", f"frame grab FAILED (exit {r.returncode})\ncommand: {subprocess.list2cmdline(cmd)}\n"
+                              f"stderr:\n{r.stderr}")
+    frames = [cv2.imread(str(p)) for p in sorted(out_dir.glob("f_*.jpg"))]
+    frames = [f for f in frames if f is not None]
+    if len(frames) < 2:
+        raise UserError("Could not read frames from your video at that time.", "detect_failed",
+                        hint="Try another time in the video, or check the console window for the FFmpeg output.")
+    return frames
+
+
+def detect_upload_cam(uid, t=None, aspect="9:16"):
+    require_opencv()
+    meta, path = read_upload(uid)
+    dur = meta.get("duration") or 0
+    span = CAM_FRAMES * CAM_SPACING
+    if t is None:                                          # default: a third into the clip (past any intro)
+        t = dur * 0.35 if dur > span + 2 else 0.0
+    t = clamp(float(t), 0.0, max(0.0, dur - span - 0.2))
+    DETECT_DIR.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="detect_", dir=str(CACHE_DIR)))
+    try:
+        with DETECT_LOCK:
+            console_log("DETECT", f"upload {meta['name']} @ {fmt_hms(t)}: grabbing {CAM_FRAMES} frames")
+            frames = grab_frames_local(path, t, work)
+            res = analyze_cam_frames(frames, None, aspect)
+        name = f"upload_{uid}.jpg"
+        cv2.imwrite(str(DETECT_DIR / name), frames[len(frames) // 2], [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        dbg = f"upload_{uid}_detection.jpg"
+        cv2.imwrite(str(DETECT_DIR / dbg), res.pop("debug_image"), [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        res.update({"timestamp": round(t, 1), "timestamp_hms": fmt_hms(t),
+                    "frame_url": f"/detect-frames/{name}?v={int(time.time())}",
+                    "debug_url": f"/detect-frames/{dbg}?v={int(time.time())}",
+                    "detected_at": datetime.now().isoformat(timespec="seconds")})
+        meta["cam_detect"] = {k: res.get(k) for k in ("cam", "game", "mode", "split", "cam_fit", "aspect", "version",
+                                                      "timestamp", "frame_url", "debug_url")}
+        with open(uploads_dir() / f"{uid}.json", "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1)
+        console_log("DETECT", f"-> {res['mode']} cam={res['cam']} game={res['game']}")
+        return res
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def upload_render_worker(job, p):
+    meta, path = read_upload(p["upload_id"])
+    dur = meta.get("duration") or media_duration(path) or 0
+    s = clamp(p["start"] if p["start"] is not None else 0.0, 0.0, max(0.0, dur - 1))
+    e = clamp(p["end"] if p["end"] is not None else dur, 0.0, dur)
+    if e - s < 1:
+        raise UserError("The clip must be at least 1 second long (check Start / End).", "bad_range")
+    folder = EXPORT_DIR / UPLOADS_EXPORT_FOLDER
+    whole = s <= 0.05 and e >= dur - 0.05
+    stem = safe_name(Path(meta["name"]).stem, "upload")[:48] + ("" if whole else f"_{fmt_file(s)}-{fmt_file(e)}")
+    settings = p["settings"]
+    job_log(job, f"{meta['name']}: {fmt_hms(s)} -> {fmt_hms(e)} ({int(round(e - s))}s) as "
+                 f"{ {'vertical': aspect_of(settings) + ' split-screen', 'raw': '16:9 original', 'both': aspect_of(settings) + ' + 16:9'}[p['mode']] }")
+    work = Path(tempfile.mkdtemp(prefix="up_", dir=str(CACHE_DIR)))
+    try:
+        job_progress(job, 0, "Waiting for render slot" if RENDER_LOCK.locked() else "Starting", True)
+        with RENDER_LOCK:
+            job_progress(job, 40, "Encoding", False)
+            files = render_outputs(job, path, s, e - s, p["mode"], folder, stem, settings, p["title"], work,
+                                   0.0, 100.0, meta["name"])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    src_rel = path.relative_to(CACHE_DIR).as_posix()
+    made = {"kind": "upload", "upload_id": meta["id"], "url": None, "platform": "upload",
+            "video_id": f"upload_{meta['id']}", "channel": "My uploads", "title": meta["name"],
+            "start": round(s, 3), "end": round(e, 3), "source": src_rel, "src_start": 0.0, "src_end": round(dur, 3),
+            "mode": p["mode"], "hook_title": p["title"],
+            "settings": {"split": settings["split"], "cam": settings["cam"], "game": settings["game"],
+                         "cam_fit": settings.get("cam_fit"), "aspect": aspect_of(settings)},
+            "created": datetime.now().isoformat(timespec="seconds")}
+    try:
+        index_clips({f["rel"]: {**made, "variant": v} for v, f in files.items()})
+    except Exception as exc:
+        log_exception("LIBRARY", exc, "could not update the clips index: ")
+    job["result"] = {"files": files, "start": s, "end": e, "folder": UPLOADS_EXPORT_FOLDER, "name": meta["name"]}
+    job_log(job, f"Done - saved to exports/{UPLOADS_EXPORT_FOLDER}", "ok")
+
+
+@app.post("/api/upload")
+def api_upload():
+    f = request.files.get("file")
+    if f is None or not f.filename:
+        return jsonify({"ok": False, "error": "No video file was received."}), 400
+    name = Path(f.filename).name
+    ext = Path(name).suffix.lower()
+    if ext not in UPLOAD_EXTS:
+        return jsonify({"ok": False, "error": f"'{ext or name}' isn't a supported video file. "
+                                              f"Use one of: {', '.join(sorted(UPLOAD_EXTS))}."}), 400
+    uploads_dir().mkdir(parents=True, exist_ok=True)
+    uid = uuid.uuid4().hex[:12]
+    dest = uploads_dir() / f"{uid}{ext}"
+    try:
+        f.save(str(dest))
+        dur, w, h = video_props(dest)
+    except UserError as exc:
+        dest.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": exc.message, "hint": exc.hint}), 400
+    except Exception as exc:
+        log_exception("UPLOAD", exc, f"saving {name} failed: ")
+        dest.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": f"Could not save the upload: {exc}"}), 500
+    if not dur or not w:
+        dest.unlink(missing_ok=True)
+        return jsonify({"ok": False, "error": f"{name} couldn't be read as a video (no video stream found)."}), 400
+    meta = {"id": uid, "name": name, "file": dest.name, "size": dest.stat().st_size, "duration": round(dur, 3),
+            "width": w, "height": h, "created": datetime.now().isoformat(timespec="seconds")}
+    with open(uploads_dir() / f"{uid}.json", "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False, indent=1)
+    console_log("UPLOAD", f"{name} -> cache/uploads/{dest.name} ({w}x{h}, {fmt_hms(dur)})")
+    return jsonify({"ok": True, "upload": upload_public(meta)})
+
+
+@app.get("/api/uploads")
+def api_uploads():
+    out = []
+    if uploads_dir().is_dir():
+        for p in sorted(uploads_dir().glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                meta, _path = read_upload(p.stem)
+                out.append(upload_public(meta))
+            except UserError:
+                continue
+    return jsonify({"ok": True, "uploads": out})
+
+
+@app.post("/api/uploads/<uid>/remove")
+def api_upload_remove(uid):
+    """Removes PeakCuts' own copy in cache/uploads (your original file is never touched)."""
+    try:
+        meta, path = read_upload(uid)
+    except UserError as exc:
+        return jsonify({"ok": False, "error": exc.message}), 404
+    path.unlink(missing_ok=True)
+    (uploads_dir() / f"{uid}.json").unlink(missing_ok=True)
+    return jsonify({"ok": True})
+
+
+@app.get("/uploads/<path:filename>")
+def serve_upload(filename):
+    return send_from_directory(uploads_dir(), filename, conditional=True, max_age=0)
+
+
+@app.post("/api/upload/detect")
+def api_upload_detect():
+    data = json_body()
+    try:
+        t = data.get("timestamp")
+        t = None if t in (None, "") else (parse_timestamp(t, "Time") if isinstance(t, str) and ":" in t else to_float(t, None))
+        res = detect_upload_cam(str(data.get("upload_id") or ""), t,
+                                data.get("aspect") if data.get("aspect") in ASPECTS else "9:16")
+    except UserError as exc:
+        log_exception("DETECT", exc, f"upload detection failed [{exc.code}]: ")
+        return jsonify({"ok": False, "error": exc.message, "code": exc.code, "hint": exc.hint}), 422
+    except Exception as exc:  # noqa
+        log_exception("DETECT", exc, "upload detection crashed: ")
+        return jsonify({"ok": False, "error": f"Detection failed: {exc}", "code": "internal"}), 500
+    return jsonify({"ok": True, **res})
+
+
+@app.post("/api/upload/render")
+def api_upload_render():
+    data = json_body()
+    uid = str(data.get("upload_id") or "")
+    try:
+        read_upload(uid)
+        s = parse_timestamp(data.get("start"), "Start")
+        e = parse_timestamp(data.get("end"), "End")
+    except UserError as exc:
+        return jsonify({"ok": False, "error": exc.message}), 400
+    if s is not None and e is not None and e <= s:
+        return jsonify({"ok": False, "error": "End must be later than Start."}), 400
+    mode = data.get("mode") if data.get("mode") in ("vertical", "raw", "both") else "vertical"
+    job = new_job("upload")
+    run_job(job, upload_render_worker, {"upload_id": uid, "start": s, "end": e, "mode": mode,
+                                        "title": str(data.get("title") or "").strip()[:120],
+                                        "settings": clean_settings(data.get("settings"))})
     return jsonify({"ok": True, "job_id": job["id"]})
 
 
@@ -2890,7 +3164,7 @@ def api_detect_cam():
         split = None
         if data.get("lock_split") and data.get("split") not in (None, ""):
             split = clamp(to_float(data.get("split"), 0.35), 0.25, 0.60)
-        res = detect_cam(url, t, scan, split)
+        res = detect_cam(url, t, scan, split, data.get("aspect") if data.get("aspect") in ASPECTS else "9:16")
     except UserError as exc:
         log_exception("DETECT", exc, f"detection failed [{exc.code}]: ")
         return jsonify({"ok": False, "error": exc.message, "code": exc.code, "hint": exc.hint}), 422
@@ -2927,7 +3201,7 @@ def api_preset_save():
     if not platform or not channel:
         return jsonify({"ok": False, "error": "Scan or load a VOD first so PeakCuts knows which streamer this is."}), 400
     settings = clean_settings({"split": data.get("split"), "cam": data.get("cam"), "game": data.get("game"),
-                               "cam_fit": data.get("cam_fit")})
+                               "cam_fit": data.get("cam_fit"), "aspect": data.get("aspect")})
     try:
         entry = save_preset(str(platform), str(channel), settings, "manual",
                             str(data.get("cam_mode") or "")[:30] or None, data.get("detect_version"))
